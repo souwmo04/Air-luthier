@@ -18,9 +18,11 @@ Everything runs in the browser. Camera video never leaves the device.
 |---|---|---|
 | Find hands | MediaPipe Hand Landmarker, 21 points per hand | `src/vision/detector.ts` |
 | Keep hands apart | Closest-pair matching, tolerant of left/right flicker | `src/vision/hands.ts` |
+| Cope with dim video | Automatic brightening before detection | `src/vision/detector.ts` |
 | Reject false hands | Size and duplicate checks | `src/vision/hands.ts` |
 | Remove jitter | One Euro filter: smooth when still, quick when moving | `src/vision/oneEuro.ts` |
-| Detect a pinch | Thumb-index distance over palm size, with two thresholds and a short confirmation time | `src/vision/hands.ts` |
+| Detect a pinch | Thumb-index gap compared with palm size and with the middle finger, with two thresholds and a short confirmation time | `src/vision/hands.ts` |
+| Fit the player | Ten-second calibration, checked on held-back frames | `src/vision/calibration.ts` |
 | Detect a pluck | Crossing test on the path of a straight fingertip between frames | `src/engine/instrument.ts` |
 | Make the sound | Karplus-Strong synthesis with fractional-delay tuning | `src/audio/karplus.ts` |
 | Classify gestures | Neural network and Adam optimiser, no ML library | `src/vision/classifier.ts` |
@@ -49,8 +51,8 @@ npm run dev
 Push to `main` on GitHub, then choose **Settings → Pages → Source → GitHub Actions**. The included workflow tests, builds and publishes the site.
 
 ## Limits
-- If pinches are missed or happen by accident, change **Pinch detection** to Easy or Strict.
-- Dim rooms and hands far from the camera reduce tracking. Try **Boost for dim rooms**.
+- If pinches are missed or happen by accident, use **Calibrate to my hand**, or change **Pinch detection** to Easy or Strict.
+- Dim rooms and hands far from the camera reduce tracking. Light on your hands helps the most.
 - The delay shown is an estimate. It leaves out camera exposure and Bluetooth audio, so use wired headphones or speakers.
 - Performances are saved in one browser. Use a link to move them.
 
