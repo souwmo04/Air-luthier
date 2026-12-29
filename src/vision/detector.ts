@@ -7,8 +7,13 @@ const MODEL =
 /** Thin wrapper around MediaPipe: image in, mirrored stage-space hands out. */
 export class HandDetector {
   private lastT = 0;
-  private boost = false;
+  /** Brightens dim video before looking for hands. */
+  autoLight = true;
+  /** Average brightness of the picture, 0..255. */
+  light = 128;
+  private measured = -Infinity;
   private canvas = document.createElement('canvas');
+  private probe = document.createElement('canvas');
   private constructor(private lm: HandLandmarker, readonly backend: 'GPU' | 'CPU') {}
 
   static async create(): Promise<HandDetector> {
@@ -20,9 +25,10 @@ export class HandDetector {
         baseOptions: { modelAssetPath: MODEL, delegate },
         runningMode: 'VIDEO',
         numHands: 2,
-        minHandDetectionConfidence: 0.5,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
+        // Low, because false hands are filtered out afterwards by size.
+        minHandDetectionConfidence: 0.3,
+        minHandPresenceConfidence: 0.3,
+        minTrackingConfidence: 0.3,
       });
     try {
       return new HandDetector(await make('GPU'), 'GPU');
@@ -31,27 +37,42 @@ export class HandDetector {
     }
   }
 
-  /** For dim rooms: brightens the picture and accepts less certain hands. */
-  async setBoost(on: boolean) {
-    if (on === this.boost) return;
-    this.boost = on;
-    const c = on ? 0.3 : 0.5;
-    await this.lm.setOptions({ minHandDetectionConfidence: c, minHandPresenceConfidence: c, minTrackingConfidence: c });
+  /** Samples a thumbnail twice a second; the light in a room changes slowly. */
+  private measure(video: HTMLVideoElement, t: number) {
+    if (t - this.measured < 500) return;
+    this.measured = t;
+    this.probe.width = 32;
+    this.probe.height = 18;
+    const g = this.probe.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(video, 0, 0, 32, 18);
+    const d = g.getImageData(0, 0, 32, 18).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    this.light = sum / (32 * 18);
   }
 
-  private brighten(video: HTMLVideoElement) {
-    this.canvas.width = 960;
-    this.canvas.height = Math.round((960 * video.videoHeight) / video.videoWidth);
+  private brighten(video: HTMLVideoElement, gain: number) {
+    const width = 960;
+    const height = Math.round((width * video.videoHeight) / video.videoWidth);
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
     const g = this.canvas.getContext('2d')!;
-    g.filter = 'brightness(1.8)';
-    g.drawImage(video, 0, 0, this.canvas.width, this.canvas.height);
+    g.filter = `brightness(${gain.toFixed(2)})`;
+    g.drawImage(video, 0, 0, width, height);
     return this.canvas;
   }
 
   detect(image: HTMLVideoElement | HTMLCanvasElement, aspect: number, t: number): RawHand[] {
     // MediaPipe rejects timestamps that do not increase.
     this.lastT = Math.max(this.lastT + 1, t);
-    const input = this.boost && image instanceof HTMLVideoElement ? this.brighten(image) : image;
+    let input = image;
+    if (image instanceof HTMLVideoElement) {
+      this.measure(image, t);
+      const gain = Math.min(2.2, 150 / Math.max(this.light, 1));
+      if (this.autoLight && gain > 1.15) input = this.brighten(image, gain);
+    }
     const r = this.lm.detectForVideo(input, this.lastT);
     return r.landmarks.map((points, i) => ({
       landmarks: points.map((p) => ({ x: (1 - p.x) * aspect, y: p.y })),
