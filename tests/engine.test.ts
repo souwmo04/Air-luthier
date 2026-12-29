@@ -47,6 +47,39 @@ describe('building', () => {
     i.update([pinch(1, 0.3, 0.8, false), pinch(2, 1.1, 0.8, false)], 766);
     expect(i.strings).toHaveLength(2);
   });
+  it('draws a string with one hand', () => {
+    const i = new Instrument();
+    i.update([pinch(1, 0.4, 0.5)], 0);
+    i.update([pinch(1, 0.9, 0.6)], 33);
+    expect(i.update([pinch(1, 0.9, 0.6, false)], 66).changed).toBe(true);
+    expect(i.strings).toHaveLength(1);
+    expect(i.strings[0]).toMatchObject({ a: { x: 0.4, y: 0.5 }, b: { x: 0.9, y: 0.6 } });
+    i.update([pinch(1, 0.2, 0.2)], 99);
+    i.update([pinch(1, 0.3, 0.2, false)], 132);
+    expect(i.strings).toHaveLength(1); // a stray pinch leaves nothing
+  });
+  it('switches to two hands when the second pinches early, and ignores it late', () => {
+    const i = new Instrument();
+    i.update([pinch(1, 0.5, 0.5), pinch(2, 0.6, 0.5, false)], 0);
+    i.update([pinch(1, 0.5, 0.5), pinch(2, 0.6, 0.5)], 66);
+    i.update([pinch(1, 0.3, 0.5), pinch(2, 1.1, 0.5)], 99);
+    i.update([pinch(1, 0.3, 0.5, false), pinch(2, 1.1, 0.5, false)], 132);
+    expect(i.strings[0]).toMatchObject({ a: { x: 0.3 }, b: { x: 1.1 } });
+    i.update([pinch(1, 0.4, 0.8)], 165);
+    i.update([pinch(1, 0.9, 0.8)], 198);
+    i.update([pinch(1, 0.9, 0.8), pinch(2, 1.5, 0.2)], 231);
+    i.update([pinch(1, 0.9, 0.8, false), pinch(2, 1.5, 0.2)], 264);
+    expect(i.strings).toHaveLength(2);
+    expect(i.strings[1]).toMatchObject({ a: { x: 0.4 }, b: { x: 0.9 } });
+  });
+  it('needs both hands when one-hand drawing is off', () => {
+    const i = new Instrument();
+    i.oneHand = false;
+    i.update([pinch(1, 0.4, 0.5)], 0);
+    i.update([pinch(1, 0.9, 0.6)], 33);
+    i.update([pinch(1, 0.9, 0.6, false)], 66);
+    expect(i.strings).toHaveLength(0);
+  });
   it('drops strings that are too short', () => {
     const i = new Instrument();
     i.update([pinch(1, 0.5, 0.5), pinch(2, 0.55, 0.5)], 0);

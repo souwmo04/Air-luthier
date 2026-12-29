@@ -28,6 +28,8 @@ export interface Update {
 export const TRASH = { x: 0.1, y: 0.12, r: 0.1 };
 const GRAB_END = 0.055;
 const GRAB_BODY = 0.035;
+/** One-hand strings must be longer, so a stray pinch does not leave one behind. */
+const MIN_SOLO = 0.18;
 const MIN_SPEED = 0.35;
 const COOLDOWN_MS = 90;
 const GRACE_MS = 250;
@@ -66,10 +68,13 @@ export class Instrument {
   strings: AirString[] = [];
   /** Playing only: strings cannot be made, moved or deleted. */
   locked = false;
+  /** Lets a single hand draw a string by pinching and dragging. */
+  oneHand = true;
   draft: { a: Point; b: Point } | null = null;
 
   private nextId = 1;
   private pair: { h1: number; h2: number; seen: number } | null = null;
+  private solo: { hand: number; seen: number } | null = null;
   private grabs = new Map<number, Grab>();
   private wasPinching = new Set<number>();
   /** Hands that just made or moved a string. They must open before making another. */
@@ -92,6 +97,7 @@ export class Instrument {
   release() {
     this.draft = null;
     this.pair = null;
+    this.solo = null;
     this.grabs.clear();
     this.wasPinching.clear();
     this.spent.clear();
@@ -117,15 +123,22 @@ export class Instrument {
 
     if (!this.locked) {
       changed = this.updatePair(byId, t) || changed;
+      changed = this.updateSolo(byId, t) || changed;
       changed = this.updateGrabs(byId, t) || changed;
       if (!this.pair) {
         for (const h of hands) {
-          if (h.pinching && !this.wasPinching.has(h.id) && !this.grabs.has(h.id)) this.tryGrab(h, t);
+          if (h.pinching && !this.wasPinching.has(h.id) && !this.grabs.has(h.id) && !this.spent.has(h.id)) this.tryGrab(h, t);
         }
         const free = hands.filter((h) => h.pinching && !this.grabs.has(h.id) && !this.spent.has(h.id));
-        if (free.length >= 2) {
+        // A second hand joins a string that has barely started; later it is ignored.
+        const drawing = this.solo && this.draft && dist(this.draft.a, this.draft.b) >= MIN_SOLO;
+        if (free.length >= 2 && !drawing) {
+          this.solo = null;
           this.pair = { h1: free[0].id, h2: free[1].id, seen: t };
           this.draft = { a: { ...free[0].pinch }, b: { ...free[1].pinch } };
+        } else if (free.length === 1 && this.oneHand && !this.solo && !this.wasPinching.has(free[0].id)) {
+          this.solo = { hand: free[0].id, seen: t };
+          this.draft = { a: { ...free[0].pinch }, b: { ...free[0].pinch } };
         }
       }
     }
@@ -156,6 +169,24 @@ export class Instrument {
     this.pair = null;
     this.draft = null;
     if (dist(a, b) < MIN_LENGTH) return false;
+    this.add(a, b);
+    return true;
+  }
+
+  private updateSolo(byId: Map<number, HandInput>, t: number): boolean {
+    if (!this.solo || !this.draft) return false;
+    const h = byId.get(this.solo.hand);
+    if (h?.pinching) {
+      this.draft.b = { ...h.pinch };
+      this.solo.seen = t;
+      return false;
+    }
+    if (!h && t - this.solo.seen < GRACE_MS) return false;
+    const { a, b } = this.draft;
+    this.spent.add(this.solo.hand);
+    this.solo = null;
+    this.draft = null;
+    if (dist(a, b) < MIN_SOLO) return false;
     this.add(a, b);
     return true;
   }
