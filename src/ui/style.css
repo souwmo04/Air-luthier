@@ -72,3 +72,18 @@ select { width: 100%; }
 .saved span { flex: 1 1 120px; display: grid; }
 .result { display: flex; gap: 14px; align-items: center; }
 .result b { font-size: 2.4rem; line-height: 1; color: var(--accent); }
+
+.lab { max-width: 1120px; margin: 0 auto; padding: 8px 20px 60px; display: grid; gap: 40px; }
+.lab-top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+.lab-top canvas { width: 100%; display: block; border-radius: 14px; background: #15100e; }
+.lab section { display: grid; gap: 14px; justify-items: start; }
+.lab p { max-width: 68ch; }
+.lab h2 { font-size: 1.3rem; }
+.scroll { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 14px 7px 0; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--soft); font-weight: 500; }
+.chart { width: min(100%, 640px); height: auto; }
+.chart text { fill: var(--soft); font-size: 12px; }
+progress { accent-color: var(--accent); width: 220px; }
