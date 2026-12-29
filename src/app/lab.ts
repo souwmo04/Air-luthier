@@ -69,8 +69,8 @@ export class Lab {
     });
   }
 
-  private detect(image: HTMLVideoElement | HTMLCanvasElement, now: number) {
-    return this.detector!.detect(image, this.source!.aspect, now);
+  private detect(image: HTMLVideoElement | HTMLCanvasElement, now: number, adjust = true) {
+    return this.detector!.detect(image, this.source!.aspect, now, adjust);
   }
 
   /** Installs a per-frame task and resolves when it calls `finish`. */
@@ -195,7 +195,7 @@ export class Lab {
           ctx.filter = c.light < 1 ? `brightness(${c.light})` : 'none';
           ctx.drawImage(source.el, (width * (1 - c.size)) / 2, (height * (1 - c.size)) / 2, width * c.size, height * c.size);
           const t0 = performance.now();
-          const hands = this.detect(this.scratch, now);
+          const hands = this.detect(this.scratch, now, false);
           ms.push(performance.now() - t0);
           if (hands.length) found++;
           return hands;
