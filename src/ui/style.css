@@ -87,3 +87,9 @@ th { color: var(--soft); font-weight: 500; }
 .chart { width: min(100%, 640px); height: auto; }
 .chart text { fill: var(--soft); font-size: 12px; }
 progress { accent-color: var(--accent); width: 220px; }
+
+@media (max-width: 900px) {
+  .studio, .lab-top { grid-template-columns: minmax(0, 1fr); }
+  .stage { position: relative; top: 0; }
+  .stage:has(.welcome) { min-height: 430px; }
+}
