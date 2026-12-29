@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  --ground: #1b1412;
+  --raised: #281e1a;
+  --line: #49382f;
+  --text: #f7ebdc;
+  --soft: #c4ae9b;
+  --accent: #ffb13d;
+  --bad: #ff9583;
+  font: 15px/1.5 system-ui, 'Segoe UI', sans-serif;
+  background: var(--ground);
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(1.5rem, 3.2vw, 2.4rem); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font-size: 1.05rem; }
+a { color: var(--accent); }
+small, .quiet { color: var(--soft); font-size: 0.85rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; }
+.brand { font-weight: 700; font-size: 1.15rem; color: var(--text); text-decoration: none; }
+nav { display: flex; gap: 20px; }
+nav a { color: var(--soft); text-decoration: none; padding: 6px 0; border-bottom: 2px solid transparent; }
+nav a[aria-current] { color: var(--text); border-color: var(--accent); }
+.wait { padding: 40px 20px; }
+
+button, .button, select, input:not([type]), input[type='text'], input[readonly] {
+  font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 12px; min-height: 38px;
+}
+button, .button { cursor: pointer; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+button:hover:not(:disabled), .button:hover { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button[aria-pressed='true'], .primary { background: var(--accent); border-color: var(--accent); color: #241503; font-weight: 600; }
+.button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.button input[type='file'] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+label { display: grid; gap: 4px; }
+input[type='range'] { width: 100%; accent-color: var(--accent); }
+input[type='checkbox'] { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; flex: none; }
+select { width: 100%; }
+.check { display: flex; align-items: center; gap: 9px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.error { color: var(--bad); }
