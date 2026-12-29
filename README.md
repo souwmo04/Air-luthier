@@ -49,3 +49,6 @@ Push to `main` on GitHub, then choose **Settings → Pages → Source → GitHub
 - Dim rooms and hands far from the camera reduce tracking. Try **Boost for dim rooms**.
 - The delay shown is an estimate. It leaves out camera exposure and Bluetooth audio, so use wired headphones or speakers.
 - Performances are saved in one browser. Use a link to move them.
+
+## Credits
+Inspired by webcam "air string" demos. Hand tracking by [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker). Methods: Casiez et al. (One Euro filter, 2012), Karplus and Strong (1983), Lucas and Kanade (1981).
