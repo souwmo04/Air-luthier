@@ -2,7 +2,7 @@
 
 **[Play it live](https://souwmo04.github.io/Air-luthier/)**
 
-Build and play string instruments in mid-air with your webcam. Pinch your thumb and index finger, drag, and let go to draw a string, or pinch with both hands and pull apart. Flick a finger through it to play. Longer strings sound lower, as on a real instrument.
+Build and play string instruments in mid-air with your webcam. Pinch your thumb against any finger, drag, and let go to draw a string, or pinch with both hands and pull apart. Flick a finger through it to play. Longer strings sound lower, as on a real instrument.
 
 Everything runs in the browser. Camera video never leaves the device.
 
@@ -17,13 +17,16 @@ Everything runs in the browser. Camera video never leaves the device.
 | Step | Method | Code |
 |---|---|---|
 | Find hands | MediaPipe Hand Landmarker, 21 points per hand | `src/vision/detector.ts` |
+| Stay smooth | Tracking in a background thread; drawing glides between camera frames | `src/vision/liveDetector.ts` |
 | Keep hands apart | Closest-pair matching, tolerant of left/right flicker | `src/vision/hands.ts` |
 | Cope with dim video | Automatic brightening before detection | `src/vision/detector.ts` |
 | Reject false hands | Size and duplicate checks | `src/vision/hands.ts` |
 | Remove jitter | One Euro filter: smooth when still, quick when moving | `src/vision/oneEuro.ts` |
-| Detect a pinch | Thumb-index gap compared with palm size and with the middle finger, with two thresholds and a short confirmation time | `src/vision/hands.ts` |
+| Hide the delay | Hands are moved ahead by their own measured speed | `src/vision/hands.ts` |
+| Detect a pinch | Thumb-to-finger gap; for the index finger, it is compared with palm size and with the middle finger, with two thresholds and a short confirmation time | `src/vision/hands.ts` |
 | Fit the player | Ten-second calibration, checked on held-back frames | `src/vision/calibration.ts` |
 | Detect a pluck | Crossing test on the path of a straight fingertip between frames | `src/engine/instrument.ts` |
+| Move the string | One-dimensional wave equation | `src/render/wave.ts` |
 | Make the sound | Karplus-Strong synthesis with fractional-delay tuning | `src/audio/karplus.ts` |
 | Classify gestures | Neural network and Adam optimiser, no ML library | `src/vision/classifier.ts` |
 | Follow a point | Pyramidal Lucas-Kanade optical flow | `src/vision/opticalFlow.ts` |
@@ -53,6 +56,7 @@ Push to `main` on GitHub, then choose **Settings → Pages → Source → GitHub
 ## Limits
 - If pinches are missed or happen by accident, use **Calibrate to my hand**, or change **Pinch detection** to Easy or Strict.
 - Dim rooms and hands far from the camera reduce tracking. Light on your hands helps the most.
+- Tracking speed depends on the graphics card. Closing other video or 3D tabs helps.
 - The delay shown is an estimate. It leaves out camera exposure and Bluetooth audio, so use wired headphones or speakers.
 - Performances are saved in one browser. Use a link to move them.
 
