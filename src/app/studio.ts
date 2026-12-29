@@ -4,10 +4,11 @@ import { drumOf, lengthFor, noteName, pitchOf, type Tuning } from '../engine/mus
 import { Renderer } from '../render/renderer';
 import { LessonRun, lessonStrings, type Grade, type Song } from '../session/lesson';
 import { Recorder, type Performance } from '../session/performance';
+import { calibrate, type PinchLimits } from '../vision/calibration';
 import { handFeatures } from '../vision/classifier';
 import { HandDetector } from '../vision/detector';
-import { HandTracks, type HandInput, type HandOptions, type TrackedHand } from '../vision/hands';
-import { dist, type Point } from '../vision/types';
+import { HandTracks, pinchScore, realHands, type HandInput, type HandOptions, type TrackedHand } from '../vision/hands';
+import { dist, type Point, type RawHand } from '../vision/types';
 import { store } from './storage';
 import { VideoSource } from './video';
 
@@ -20,19 +21,23 @@ export interface StudioState {
   canUndo: boolean;
   locked: boolean;
   allFingers: boolean;
-  boost: boolean;
+  autoLight: boolean;
   /** Pinch and drag with one hand to draw a string. */
   oneHand: boolean;
   sensitivity: number;
   lookaheadMs: number;
   showLabels: boolean;
+  /** Text to show while calibrating, with progress 0..1 while recording. */
+  calibrating: { text: string; progress: number | null } | null;
+  calibrated: boolean;
+  calibrationNote: string;
   recording: boolean;
   playing: string | null;
   lesson: { name: string; last: Grade | null } | null;
   result: ReturnType<LessonRun['result']> | null;
   finished: Performance | null;
   video: { url: string; type: string } | null;
-  stats: { fps: number; inferenceMs: number; delayMs: number; hands: number } | null;
+  stats: { fps: number; inferenceMs: number; delayMs: number; hands: number; dark: boolean } | null;
 }
 
 const starter = (aspect: number): AirString[] =>
@@ -68,6 +73,8 @@ export class Studio {
   private lesson: { run: LessonRun; start: number; keep: AirString[] } | null = null;
   private replay: { p: Performance; start: number; next: number; keep: AirString[]; tuning: Tuning; aspect: number } | null = null;
   private model = store.model();
+  private limits: PinchLimits | null = store.limits();
+  private calibration: { start: number; pinching: number[]; playing: number[] } | null = null;
   private mouse: { p: Point; down: boolean; anchor: Point | null } | null = null;
   private meter = { since: 0, frames: 0, inference: [] as number[], delay: [] as number[] };
 
@@ -77,8 +84,9 @@ export class Studio {
     const options = store.options();
     this.state = {
       mode: 'idle', loading: null, strings: 0, canUndo: false, locked: false, allFingers: options?.allFingers ?? false,
-      boost: options?.boost ?? false, oneHand: options?.oneHand ?? true, sensitivity: options?.sensitivity ?? 1,
+      autoLight: options?.autoLight ?? true, oneHand: options?.oneHand ?? true, sensitivity: options?.sensitivity ?? 1,
       lookaheadMs: 0, showLabels: true, recording: false, playing: null, lesson: null, result: null,
+      calibrating: null, calibrated: this.limits !== null, calibrationNote: '',
       finished: null, video: null, stats: null,
       tuning: saved?.tuning ?? { instrument: 'guitar', scale: 'pentatonic', root: 0 },
     };
@@ -126,7 +134,7 @@ export class Studio {
       source = mode === 'camera' ? await VideoSource.camera() : await VideoSource.file(mode);
       this.set({ loading: 'Loading hand tracking (about 20 MB the first time)…' });
       this.detector ??= await HandDetector.create();
-      await this.detector.setBoost(this.state.boost);
+      this.detector.autoLight = this.state.autoLight;
       await sound;
       // The player may have left or chosen something else while this loaded.
       if (id !== this.startId || this.closed) return source.stop();
@@ -153,6 +161,7 @@ export class Studio {
   }
 
   private stopSource() {
+    this.cancelCalibration();
     this.source?.stop();
     this.source = null;
     this.hands = [];
@@ -174,7 +183,7 @@ export class Studio {
     const begin = performance.now();
     const raw = this.detector.detect(this.source.el, this.aspect, now);
     const done = performance.now();
-    const options: HandOptions = { allFingers: this.state.allFingers, lookaheadMs: this.state.lookaheadMs, sensitivity: this.state.sensitivity };
+    const options: HandOptions = { allFingers: this.state.allFingers, lookaheadMs: this.state.lookaheadMs, sensitivity: this.state.sensitivity, limits: this.limits ?? undefined };
     if (this.model) {
       const m = this.model;
       options.isPinch = (lm, label) => {
@@ -183,7 +192,8 @@ export class Studio {
       };
     }
     this.hands = this.tracks.update(raw, now, options);
-    if (!this.replay) this.apply(this.instrument.update(this.hands, now));
+    if (this.calibration) this.stepCalibration(raw, now);
+    else if (!this.replay) this.apply(this.instrument.update(this.hands, now));
 
     const m = this.meter;
     m.frames++;
@@ -193,12 +203,78 @@ export class Studio {
       this.set({
         stats: {
           fps: (m.frames * 1000) / (done - m.since), inferenceMs: median(m.inference),
-          delayMs: median(m.delay), hands: this.hands.length,
+          delayMs: median(m.delay), hands: this.hands.length, dark: this.detector.light < 45,
         },
       });
       this.meter = { since: done, frames: 0, inference: [], delay: [] };
     }
   };
+
+  // Calibration ------------------------------------------------------------
+
+  startCalibration() {
+    this.instrument.release();
+    this.calibration = { start: performance.now(), pinching: [], playing: [] };
+    this.set({ calibrating: { text: 'Show one hand and get ready to pinch', progress: null }, calibrationNote: '' });
+  }
+
+  cancelCalibration() {
+    if (!this.calibration) return;
+    this.calibration = null;
+    this.set({ calibrating: null });
+  }
+
+  resetCalibration() {
+    this.limits = null;
+    store.saveLimits(null);
+    this.set({ calibrated: false, calibrationNote: 'Back to the standard settings.' });
+  }
+
+  /** Two poses, each with time to get ready and then three seconds of recording. */
+  private stepCalibration(raw: RawHand[], now: number) {
+    const c = this.calibration;
+    if (!c) return;
+    const READY = 2000;
+    const RECORD = 3000;
+    const t = now - c.start;
+    const second = t >= READY + RECORD;
+    const at = second ? t - READY - RECORD : t;
+    if (at < READY) {
+      this.set({ calibrating: { text: second ? 'Now get ready to point and wave' : 'Show one hand and get ready to pinch', progress: null } });
+      return;
+    }
+    if (at < READY + RECORD) {
+      // A second, resting hand would blur the difference between the poses.
+      const hands = realHands(raw);
+      if (hands.length === 1) (second ? c.playing : c.pinching).push(pinchScore(hands[0]));
+      this.set({
+        calibrating: {
+          text: second ? 'Point and wave, as if playing. Do not pinch' : 'Hold a pinch and move your hand around',
+          progress: (at - READY) / RECORD,
+        },
+      });
+      return;
+    }
+    this.calibration = null;
+    this.instrument.release();
+    const r = calibrate(c.pinching, c.playing);
+    if (!r) {
+      const few = Math.min(c.pinching.length, c.playing.length) < 20;
+      this.set({
+        calibrating: null,
+        calibrationNote: few
+          ? 'One hand was not clearly visible for long enough. Keep the other hand out of view, move closer, and try again.'
+          : 'The two poses looked too alike, so nothing was changed. Add light, face your palm to the camera, and try again.',
+      });
+      return;
+    }
+    this.limits = r.limits;
+    store.saveLimits(r.limits);
+    this.set({
+      calibrating: null, calibrated: true,
+      calibrationNote: `Fitted to your hand. In a quick check it recognised ${Math.round(r.found * 100)}% of pinch frames and mistook ${Math.round(r.mistaken * 100)}% of the others.`,
+    });
+  }
 
   /** The mouse acts as a hand; pressing on empty space pins a second one there. */
   private onPointer = (e: PointerEvent) => {
@@ -285,19 +361,19 @@ export class Studio {
     if (!this.lesson && !this.replay) store.saveSetup(this.committed, this.state.tuning);
   }
 
-  setOption(patch: Partial<Pick<StudioState, 'locked' | 'allFingers' | 'boost' | 'oneHand' | 'sensitivity' | 'lookaheadMs' | 'showLabels'>>) {
+  setOption(patch: Partial<Pick<StudioState, 'locked' | 'allFingers' | 'autoLight' | 'oneHand' | 'sensitivity' | 'lookaheadMs' | 'showLabels'>>) {
     if (patch.locked !== undefined) {
       this.instrument.locked = patch.locked || !!this.lesson;
       this.instrument.release();
     }
-    if (patch.boost !== undefined) void this.detector?.setBoost(patch.boost);
+    if (patch.autoLight !== undefined && this.detector) this.detector.autoLight = patch.autoLight;
     if (patch.oneHand !== undefined) {
       this.instrument.oneHand = patch.oneHand;
       this.instrument.release();
     }
     this.set(patch);
-    const { allFingers, boost, oneHand, sensitivity } = this.state;
-    store.saveOptions({ allFingers, boost, oneHand, sensitivity });
+    const { allFingers, autoLight, oneHand, sensitivity } = this.state;
+    store.saveOptions({ allFingers, autoLight, oneHand, sensitivity });
   }
 
   setVolume(v: number) {

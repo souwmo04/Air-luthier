@@ -62,6 +62,15 @@ function Overlay({ studio, shared }: { studio: Studio; shared: string | null }) 
       </div>
     );
   }
+  if (s.calibrating) {
+    return (
+      <div className="calibrate" role="status">
+        <strong>{s.calibrating.text}</strong>
+        {s.calibrating.progress !== null && <progress value={s.calibrating.progress} />}
+        <button onClick={() => studio.cancelCalibration()}>Cancel</button>
+      </div>
+    );
+  }
   if (s.lesson) {
     return (
       <div className="badge" aria-live="polite">
@@ -111,7 +120,7 @@ function Panel({ studio }: { studio: Studio }) {
   const [song, setSong] = useState(SONGS[0].id);
   const [bpm, setBpm] = useState(60);
   const active = s.mode !== 'idle';
-  const busy = !!s.lesson || !!s.playing;
+  const busy = !!s.lesson || !!s.playing || !!s.calibrating;
 
   const update = (list: Performance[], message: string) => {
     if (store.savePerformances(list)) {
@@ -152,6 +161,7 @@ function Panel({ studio }: { studio: Studio }) {
               <span>{s.mode === 'mouse' ? 'Drag to add a string. Sweep across to play.' : 'Measuring…'}</span>
             )}
           </div>
+          {s.stats?.dark && <p>Your video is very dark. Light on your hands will help the most.</p>}
           <button onClick={() => studio.stop()}>Leave stage</button>
         </section>
       )}
@@ -192,6 +202,14 @@ function Panel({ studio }: { studio: Studio }) {
         </div>
         <label className="check"><input type="checkbox" checked={s.oneHand} onChange={(e) => studio.setOption({ oneHand: e.target.checked })} /> Draw strings with one hand</label>
         <small>{s.oneHand ? 'Pinch in an empty spot, drag, then let go. Both hands work too.' : 'Pinch with both hands and pull apart.'}</small>
+        <div className="row">
+          <button disabled={(s.mode !== 'camera' && s.mode !== 'file') || busy || s.recording || !!s.calibrating} onClick={() => studio.startCalibration()}>
+            {s.calibrated ? 'Calibrate again' : 'Calibrate to my hand'}
+          </button>
+          {s.calibrated && <button onClick={() => studio.resetCalibration()}>Reset</button>}
+        </div>
+        {s.calibrationNote ? <p role="status">{s.calibrationNote}</p> : <small>Takes 10 seconds with the camera on. Do it again if your light or seat changes.</small>}
+        <label className="check"><input type="checkbox" checked={s.autoLight} onChange={(e) => studio.setOption({ autoLight: e.target.checked })} /> Brighten dim video automatically</label>
         <label>Pinch detection
           <select value={s.sensitivity} onChange={(e) => studio.setOption({ sensitivity: Number(e.target.value) })}>
             <option value={0.8}>Strict: fingers must touch</option>
@@ -202,7 +220,6 @@ function Panel({ studio }: { studio: Studio }) {
         <label className="check"><input type="checkbox" checked={s.locked} onChange={(e) => studio.setOption({ locked: e.target.checked })} /> Lock strings while playing</label>
         <label className="check"><input type="checkbox" checked={s.showLabels} onChange={(e) => studio.setOption({ showLabels: e.target.checked })} /> Show note names</label>
         <label className="check"><input type="checkbox" checked={s.allFingers} onChange={(e) => studio.setOption({ allFingers: e.target.checked })} /> Play with all four fingers</label>
-        <label className="check"><input type="checkbox" checked={s.boost} onChange={(e) => studio.setOption({ boost: e.target.checked })} /> Boost for dim rooms</label>
         <label>Motion prediction: {s.lookaheadMs} ms
           <input type="range" min={0} max={60} step={5} value={s.lookaheadMs} onChange={(e) => studio.setOption({ lookaheadMs: Number(e.target.value) })} />
           <small>Plays slightly early to hide camera delay. Too much causes false notes.</small>

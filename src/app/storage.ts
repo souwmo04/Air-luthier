@@ -1,6 +1,7 @@
 import type { AirString } from '../engine/instrument';
 import type { Tuning } from '../engine/music';
 import type { Performance } from '../session/performance';
+import type { PinchLimits } from '../vision/calibration';
 import { GestureNet, type Sample } from '../vision/classifier';
 
 const PREFIX = 'air-luthier:';
@@ -27,12 +28,17 @@ function write(key: string, value: unknown): boolean {
 
 export interface Options {
   allFingers: boolean;
-  boost: boolean;
+  autoLight: boolean;
   oneHand: boolean;
   sensitivity: number;
 }
 
 export const store = {
+  limits: () => {
+    const l = read<PinchLimits>('pinch-limits');
+    return l && Number.isFinite(l.start) && Number.isFinite(l.hold) ? l : null;
+  },
+  saveLimits: (l: PinchLimits | null) => write('pinch-limits', l),
   options: () => read<Partial<Options>>('options'),
   saveOptions: (o: Options) => write('options', o),
   setup: () => read<{ strings: AirString[]; tuning: Tuning }>('setup'),
