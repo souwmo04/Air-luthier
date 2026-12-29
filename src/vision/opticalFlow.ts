@@ -49,3 +49,74 @@ function sample(g: Gray, x: number, y: number): number {
     (g.data[i + g.width] * (1 - fx) + g.data[i + g.width + 1] * fx) * fy
   );
 }
+
+/**
+ * Pyramidal Lucas-Kanade: follows one point (in pixels) from `prev` to `next`.
+ * Large motion is found on the small images first and refined on larger ones.
+ * Returns null where the patch has too little texture or leaves the image.
+ */
+export function trackPoint(prev: Gray[], next: Gray[], p: Point, radius = 7, iterations = 12): Point | null {
+  let dx = 0;
+  let dy = 0;
+  const n = (2 * radius + 1) ** 2;
+  const patch = new Float32Array(n);
+  const gx = new Float32Array(n);
+  const gy = new Float32Array(n);
+
+  for (let level = prev.length - 1; level >= 0; level--) {
+    const a = prev[level];
+    const b = next[level];
+    const s = 1 / 2 ** level;
+    // Pixel centres shift by half a pixel at each halving.
+    const px = (p.x + 0.5) * s - 0.5;
+    const py = (p.y + 0.5) * s - 0.5;
+    let xx = 0;
+    let xy = 0;
+    let yy = 0;
+    let k = 0;
+    for (let j = -radius; j <= radius; j++) {
+      for (let i = -radius; i <= radius; i++, k++) {
+        const x = px + i;
+        const y = py + j;
+        patch[k] = sample(a, x, y);
+        gx[k] = (sample(a, x + 1, y) - sample(a, x - 1, y)) / 2;
+        gy[k] = (sample(a, x, y + 1) - sample(a, x, y - 1)) / 2;
+        xx += gx[k] * gx[k];
+        xy += gx[k] * gy[k];
+        yy += gy[k] * gy[k];
+      }
+    }
+    const det = xx * yy - xy * xy;
+    const minEigen = (xx + yy - Math.sqrt((xx - yy) ** 2 + 4 * xy * xy)) / 2 / n;
+    if (minEigen < 0.5) {
+      if (level === 0) return null;
+      dx *= 2;
+      dy *= 2;
+      continue;
+    }
+    for (let it = 0; it < iterations; it++) {
+      let ex = 0;
+      let ey = 0;
+      k = 0;
+      for (let j = -radius; j <= radius; j++) {
+        for (let i = -radius; i <= radius; i++, k++) {
+          const diff = patch[k] - sample(b, px + i + dx, py + j + dy);
+          ex += diff * gx[k];
+          ey += diff * gy[k];
+        }
+      }
+      const ux = (yy * ex - xy * ey) / det;
+      const uy = (xx * ey - xy * ex) / det;
+      dx += ux;
+      dy += uy;
+      if (ux * ux + uy * uy < 1e-4) break;
+    }
+    if (level > 0) {
+      dx *= 2;
+      dy *= 2;
+    }
+  }
+  const out = { x: p.x + dx, y: p.y + dy };
+  const inside = out.x >= 0 && out.y >= 0 && out.x < prev[0].width && out.y < prev[0].height;
+  return inside ? out : null;
+}
