@@ -1,4 +1,3 @@
-import type { AirString } from '../engine/instrument';
 import type { Tuning } from '../engine/music';
 import type { Performance } from '../session/performance';
 import type { PinchLimits } from '../vision/calibration';
@@ -31,6 +30,7 @@ export interface Options {
   autoLight: boolean;
   oneHand: boolean;
   sensitivity: number;
+  startWith: number;
 }
 
 export const store = {
@@ -39,10 +39,10 @@ export const store = {
     return l && Number.isFinite(l.start) && Number.isFinite(l.hold) ? l : null;
   },
   saveLimits: (l: PinchLimits | null) => write('pinch-limits', l),
-  options: () => read<Partial<Options>>('options'),
-  saveOptions: (o: Options) => write('options', o),
-  setup: () => read<{ strings: AirString[]; tuning: Tuning }>('setup'),
-  saveSetup: (strings: AirString[], tuning: Tuning) => write('setup', { strings, tuning }),
+  options: () => read<Partial<Options>>('options-2'),
+  saveOptions: (o: Options) => write('options-2', o),
+  tuning: () => read<Tuning>('tuning'),
+  saveTuning: (t: Tuning) => write('tuning', t),
   performances: () => read<Performance[]>('performances') ?? [],
   savePerformances: (p: Performance[]) => write('performances', p),
   samples: () => read<Sample[]>('samples') ?? [],

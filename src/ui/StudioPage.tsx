@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { store } from '../app/storage';
-import { Studio } from '../app/studio';
+import { START_CHOICES, Studio } from '../app/studio';
 import { cameraMessage } from '../app/video';
 import { INSTRUMENTS, NOTE_NAMES, SCALES, type InstrumentId, type ScaleId } from '../engine/music';
 import { SONGS } from '../session/lesson';
@@ -88,7 +88,7 @@ function Overlay({ studio, shared }: { studio: Studio; shared: string | null }) 
         <>
           <h1>Build an instrument out of thin air</h1>
           <p>
-            Pinch your thumb and index finger, drag, and let go to draw a string. Or pinch with both hands and pull
+            Pinch your thumb against any finger, drag, and let go to draw a string. Or pinch with both hands and pull
             apart. Flick a finger through it to play. Longer strings sound lower.
           </p>
           {gift && (
@@ -197,9 +197,13 @@ function Panel({ studio }: { studio: Studio }) {
         <h2>Strings <span className="count">{s.strings}</span></h2>
         <div className="row">
           <button disabled={!s.canUndo || busy} onClick={() => studio.undo()}>Undo</button>
-          <button disabled={busy} onClick={() => studio.loadStarter()}>Starter harp</button>
           <button disabled={!s.strings || busy} onClick={() => studio.clear()}>Remove all</button>
         </div>
+        <label>Start with
+          <select value={s.startWith} disabled={busy} onChange={(e) => studio.startWith(Number(e.target.value))}>
+            {START_CHOICES.map((n) => <option key={n} value={n}>{n === 0 ? 'No strings' : n === 1 ? '1 string' : `${n} strings`}</option>)}
+          </select>
+        </label>
         <label className="check"><input type="checkbox" checked={s.oneHand} onChange={(e) => studio.setOption({ oneHand: e.target.checked })} /> Draw strings with one hand</label>
         <small>{s.oneHand ? 'Pinch in an empty spot, drag, then let go. Both hands work too.' : 'Pinch with both hands and pull apart.'}</small>
         <div className="row">
@@ -219,7 +223,7 @@ function Panel({ studio }: { studio: Studio }) {
         </label>
         <label className="check"><input type="checkbox" checked={s.locked} onChange={(e) => studio.setOption({ locked: e.target.checked })} /> Lock strings while playing</label>
         <label className="check"><input type="checkbox" checked={s.showLabels} onChange={(e) => studio.setOption({ showLabels: e.target.checked })} /> Show note names</label>
-        <label className="check"><input type="checkbox" checked={s.allFingers} onChange={(e) => studio.setOption({ allFingers: e.target.checked })} /> Play with all four fingers</label>
+        <label className="check"><input type="checkbox" checked={s.allFingers} onChange={(e) => studio.setOption({ allFingers: e.target.checked })} /> Play with all five fingers</label>
         <label>Motion prediction: {s.lookaheadMs} ms
           <input type="range" min={0} max={60} step={5} value={s.lookaheadMs} onChange={(e) => studio.setOption({ lookaheadMs: Number(e.target.value) })} />
           <small>Plays slightly early to hide camera delay. Too much causes false notes.</small>

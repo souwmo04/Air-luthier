@@ -6,8 +6,8 @@ import { LessonRun, lessonStrings, type Grade, type Song } from '../session/less
 import { Recorder, type Performance } from '../session/performance';
 import { calibrate, type PinchLimits } from '../vision/calibration';
 import { handFeatures } from '../vision/classifier';
-import { HandDetector } from '../vision/detector';
 import { HandTracks, pinchScore, realHands, type HandInput, type HandOptions, type TrackedHand } from '../vision/hands';
+import { LiveDetector } from '../vision/liveDetector';
 import { dist, type Point, type RawHand } from '../vision/types';
 import { store } from './storage';
 import { VideoSource } from './video';
@@ -25,6 +25,8 @@ export interface StudioState {
   /** Pinch and drag with one hand to draw a string. */
   oneHand: boolean;
   sensitivity: number;
+  /** How many strings a new session begins with. */
+  startWith: number;
   lookaheadMs: number;
   showLabels: boolean;
   /** Text to show while calibrating, with progress 0..1 while recording. */
@@ -40,13 +42,18 @@ export interface StudioState {
   stats: { fps: number; inferenceMs: number; delayMs: number; hands: number; dark: boolean } | null;
 }
 
-const starter = (aspect: number): AirString[] =>
-  // Seven different notes of C pentatonic on the guitar.
-  [57, 60, 62, 64, 67, 69, 72].map((midi, i) => {
+/** Notes of C pentatonic. Three strings also give one kick, one snare and one hat. */
+const STARTERS: Record<number, number[]> = { 0: [], 1: [64], 3: [57, 64, 72], 5: [57, 60, 64, 67, 72] };
+export const START_CHOICES = Object.keys(STARTERS).map(Number);
+
+const starter = (aspect: number, count: number): AirString[] => {
+  const notes = STARTERS[count] ?? STARTERS[3];
+  return notes.map((midi, i) => {
     const length = lengthFor(midi, 'guitar');
-    const x = aspect / 2 + (i - 3) * 0.14;
+    const x = aspect / 2 + (i - (notes.length - 1) / 2) * 0.24;
     return { id: i + 1, a: { x, y: 0.2 }, b: { x, y: 0.2 + length } };
   });
+};
 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0;
 
@@ -59,7 +66,7 @@ export class Studio {
   private renderer: Renderer;
   private synth: Synth | null = null;
   private source: VideoSource | null = null;
-  private detector: HandDetector | null = null;
+  private detector: LiveDetector | null = null;
   private aspect = 16 / 9;
   private listeners = new Set<() => void>();
   private raf = 0;
@@ -80,17 +87,16 @@ export class Studio {
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
-    const saved = store.setup();
     const options = store.options();
     this.state = {
-      mode: 'idle', loading: null, strings: 0, canUndo: false, locked: false, allFingers: options?.allFingers ?? false,
+      mode: 'idle', loading: null, strings: 0, canUndo: false, locked: false, allFingers: options?.allFingers ?? true, startWith: options?.startWith ?? 3,
       autoLight: options?.autoLight ?? true, oneHand: options?.oneHand ?? true, sensitivity: options?.sensitivity ?? 1,
       lookaheadMs: 0, showLabels: true, recording: false, playing: null, lesson: null, result: null,
       calibrating: null, calibrated: this.limits !== null, calibrationNote: '',
       finished: null, video: null, stats: null,
-      tuning: saved?.tuning ?? { instrument: 'guitar', scale: 'pentatonic', root: 0 },
+      tuning: store.tuning() ?? { instrument: 'guitar', scale: 'pentatonic', root: 0 },
     };
-    this.instrument.setStrings(saved?.strings ?? starter(this.aspect));
+    this.instrument.setStrings(starter(this.aspect, this.state.startWith));
     this.instrument.oneHand = this.state.oneHand;
     this.commit(false);
     this.resize();
@@ -133,13 +139,14 @@ export class Studio {
       this.set({ mode: 'idle', loading: mode === 'camera' ? 'Waiting for the camera…' : 'Opening the video…' });
       source = mode === 'camera' ? await VideoSource.camera() : await VideoSource.file(mode);
       this.set({ loading: 'Loading hand tracking (about 20 MB the first time)…' });
-      this.detector ??= await HandDetector.create();
+      this.detector ??= await LiveDetector.create();
       this.detector.autoLight = this.state.autoLight;
       await sound;
       // The player may have left or chosen something else while this loaded.
       if (id !== this.startId || this.closed) return source.stop();
       this.source = source;
       this.aspect = source.aspect;
+      this.recentre();
       this.resize();
       this.meter = { since: performance.now(), frames: 0, inference: [], delay: [] };
       source.onFrame(this.onVideo);
@@ -178,12 +185,38 @@ export class Studio {
 
   // Input ------------------------------------------------------------------
 
-  private onVideo = (now: number, captured: number) => {
-    if (!this.source || !this.detector) return;
-    const begin = performance.now();
-    const raw = this.detector.detect(this.source.el, this.aspect, now);
+  /** A frame that arrived while another was being processed. Only the newest is kept. */
+  private nextFrame: { now: number; captured: number } | null = null;
+  private tracking = false;
+  private lead = 30;
+
+  private onVideo = async (now: number, captured: number) => {
+    this.nextFrame = { now, captured };
+    if (this.tracking) return;
+    this.tracking = true;
+    try {
+      while (this.nextFrame && this.source) {
+        const f: { now: number; captured: number } = this.nextFrame;
+        this.nextFrame = null;
+        await this.trackFrame(f.now, f.captured);
+      }
+    } finally {
+      this.nextFrame = null;
+      this.tracking = false;
+    }
+  };
+
+  private async trackFrame(now: number, captured: number) {
+    const { source, detector } = this;
+    if (!source || !detector) return;
+    const found = await detector.detect(source.el, this.aspect, now);
+    // The player may have left while the frame was being processed.
+    if (!found || this.source !== source) return;
+    const raw = found.hands;
     const done = performance.now();
-    const options: HandOptions = { allFingers: this.state.allFingers, lookaheadMs: this.state.lookaheadMs, sensitivity: this.state.sensitivity, limits: this.limits ?? undefined };
+    // Most of the measured delay, since guessing the full distance overshoots.
+    this.lead += (Math.min(90, (done - now) * 0.7) - this.lead) * 0.1;
+    const options: HandOptions = { allFingers: this.state.allFingers, lookaheadMs: this.state.lookaheadMs, sensitivity: this.state.sensitivity, limits: this.limits ?? undefined, leadMs: this.lead };
     if (this.model) {
       const m = this.model;
       options.isPinch = (lm, label) => {
@@ -197,18 +230,18 @@ export class Studio {
 
     const m = this.meter;
     m.frames++;
-    m.inference.push(done - begin);
+    m.inference.push(found.ms);
     m.delay.push(performance.now() - captured + (this.synth?.latencyMs ?? 0));
     if (done - m.since > 500) {
       this.set({
         stats: {
           fps: (m.frames * 1000) / (done - m.since), inferenceMs: median(m.inference),
-          delayMs: median(m.delay), hands: this.hands.length, dark: this.detector.light < 45,
+          delayMs: median(m.delay), hands: this.hands.length, dark: found.light < 45,
         },
       });
       this.meter = { since: done, frames: 0, inference: [], delay: [] };
     }
-  };
+  }
 
   // Calibration ------------------------------------------------------------
 
@@ -327,7 +360,6 @@ export class Studio {
       if (this.undoStack.length > 50) this.undoStack.shift();
     }
     this.committed = this.instrument.strings.map((s) => ({ ...s, a: { ...s.a }, b: { ...s.b } }));
-    if (!this.lesson && !this.replay) store.saveSetup(this.committed, this.state.tuning);
     this.recorder?.strings(performance.now(), this.committed);
     this.prepareNotes();
     this.set({ strings: this.committed.length, canUndo: this.undoStack.length > 0 });
@@ -349,16 +381,31 @@ export class Studio {
     this.commit(true);
   }
 
-  loadStarter() {
-    this.instrument.setStrings(starter(this.aspect));
+  /** Replaces the strings with a simple set, and remembers the size for next time. */
+  startWith(count: number) {
+    this.set({ startWith: count });
+    this.saveOptions();
+    this.instrument.setStrings(starter(this.aspect, count));
     this.commit(true);
+  }
+
+  /** Cameras differ in shape, so an untouched starting set is placed again to stay centred. */
+  private recentre() {
+    if (this.undoStack.length || this.lesson || this.replay) return;
+    this.instrument.setStrings(starter(this.aspect, this.state.startWith));
+    this.commit(false);
+  }
+
+  private saveOptions() {
+    const { allFingers, autoLight, oneHand, sensitivity, startWith } = this.state;
+    store.saveOptions({ allFingers, autoLight, oneHand, sensitivity, startWith });
   }
 
   setTuning(patch: Partial<Tuning>) {
     this.set({ tuning: { ...this.state.tuning, ...patch } });
     this.recorder?.tuning(performance.now(), this.state.tuning);
     this.prepareNotes();
-    if (!this.lesson && !this.replay) store.saveSetup(this.committed, this.state.tuning);
+    if (!this.lesson && !this.replay) store.saveTuning(this.state.tuning);
   }
 
   setOption(patch: Partial<Pick<StudioState, 'locked' | 'allFingers' | 'autoLight' | 'oneHand' | 'sensitivity' | 'lookaheadMs' | 'showLabels'>>) {
@@ -372,8 +419,7 @@ export class Studio {
       this.instrument.release();
     }
     this.set(patch);
-    const { allFingers, autoLight, oneHand, sensitivity } = this.state;
-    store.saveOptions({ allFingers, autoLight, oneHand, sensitivity });
+    this.saveOptions();
   }
 
   setVolume(v: number) {
@@ -492,6 +538,12 @@ export class Studio {
 
   private frame = (t: number) => {
     if (this.closed) return;
+    // Hand tracking shares the graphics card, so fast screens must not take all
+    // of it. The margin keeps 60 Hz screens at their full rate.
+    if (t - this.lastFrame < 1000 / 60 - 4) {
+      this.raf = requestAnimationFrame(this.frame);
+      return;
+    }
     // Browsers stop drawing hidden tabs. Pause the clock too, or every missed
     // note would sound at once on return.
     const gap = t - this.lastFrame;
