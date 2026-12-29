@@ -135,3 +135,34 @@ export class GestureNet {
     }
   }
 }
+
+export interface Evaluation {
+  /** confusion[actual][predicted] */
+  confusion: number[][];
+  accuracy: number;
+  perPerson: { person: string; accuracy: number; samples: number }[];
+}
+
+/**
+ * Leave-one-person-out: train on everyone else, test on the person left out.
+ * Returns null with fewer than two people, because a random split of one
+ * person's near-identical frames would report misleadingly high accuracy.
+ */
+export function leaveOnePersonOut(samples: Sample[]): Evaluation | null {
+  const people = [...new Set(samples.map((s) => s.person))];
+  if (people.length < 2) return null;
+  const confusion = GESTURES.map(() => GESTURES.map(() => 0));
+  const perPerson = people.map((person) => {
+    const net = GestureNet.train(samples.filter((s) => s.person !== person));
+    const test = samples.filter((s) => s.person === person);
+    let right = 0;
+    for (const s of test) {
+      const { gesture } = net.predict(s.features);
+      confusion[GESTURES.indexOf(s.gesture)][GESTURES.indexOf(gesture)]++;
+      if (gesture === s.gesture) right++;
+    }
+    return { person, accuracy: right / test.length, samples: test.length };
+  });
+  const correct = confusion.reduce((a, row, i) => a + row[i], 0);
+  return { confusion, accuracy: correct / samples.length, perPerson };
+}
