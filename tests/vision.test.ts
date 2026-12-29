@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { calibrate } from '../src/vision/calibration';
 import { GESTURES, GestureNet, handFeatures, leaveOnePersonOut, rng, type Sample } from '../src/vision/classifier';
-import { HandTracks, pinchRatio, realHands } from '../src/vision/hands';
+import { HandTracks, pinchRatio, pinchScore, realHands } from '../src/vision/hands';
 import { OneEuroPoint } from '../src/vision/oneEuro';
 import { pyramid, trackPoint, type Gray } from '../src/vision/opticalFlow';
 import type { Point, RawHand } from '../src/vision/types';
@@ -67,6 +68,14 @@ describe('hand tracks', () => {
     at(0.08, 165);
     expect(at(0.08, 198)).toBe(false);
   });
+  it('accepts a loose pinch when the middle finger is far away, but not when it is near', () => {
+    const loose = hand(0.5, 0.6, 0.045);
+    loose.landmarks[12] = { x: 0.4, y: 0.4 };
+    expect(pinchRatio(loose)).toBeGreaterThan(0.32);
+    expect(pinchScore(loose)).toBeLessThan(1);
+    loose.landmarks[12] = { x: 0.5, y: 0.41 };
+    expect(pinchScore(loose)).toBeGreaterThan(1);
+  });
   it('ignores a single noisy frame, both ways', () => {
     const h = new HandTracks();
     const at = (gap: number, t: number) => h.update([hand(0.5, 0.6, gap)], t, opt)[0].pinching;
@@ -101,6 +110,26 @@ describe('hand tracks', () => {
     expect(realHands([real, hand(0.8, 0.6, 0.1)])).toHaveLength(2);
     expect(realHands([tiny, real])).toEqual([real]);
     expect(realHands([])).toEqual([]);
+  });
+});
+
+describe('calibration', () => {
+  const r = rng(5);
+  const around = (mean: number, spread: number, n = 80) => Array.from({ length: n }, () => mean + (r() - 0.5) * spread);
+  it('fits a player whose pinches the standard limits miss', () => {
+    const c = calibrate(around(1.3, 0.3), around(2.4, 0.6))!;
+    expect(c.limits.start).toBeGreaterThan(1.45);
+    expect(c.limits.start).toBeLessThan(2.1);
+    expect(c.limits.hold).toBeGreaterThan(c.limits.start);
+    expect(c).toMatchObject({ found: 1, mistaken: 0 });
+  });
+  it('becomes stricter for a player whose open hand looks pinched', () => {
+    expect(calibrate(around(0.4, 0.2), around(0.95, 0.2))!.limits.start).toBeLessThan(0.86);
+  });
+  it('changes nothing when the poses look alike or the hand was not seen', () => {
+    expect(calibrate(around(1, 0.8), around(1.05, 0.8))).toBeNull();
+    expect(calibrate(around(0.4, 0.1, 5), around(2, 0.1))).toBeNull();
+    expect(calibrate([], [])).toBeNull();
   });
 });
 

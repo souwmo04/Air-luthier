@@ -24,6 +24,7 @@ export const INDEX_MCP = 5;
 export const INDEX_PIP = 6;
 export const INDEX_TIP = 8;
 export const MIDDLE_MCP = 9;
+export const MIDDLE_TIP = 12;
 export const PINKY_MCP = 17;
 export const FINGER_TIPS = [8, 12, 16, 20];
 

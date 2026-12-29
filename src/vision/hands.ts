@@ -1,6 +1,7 @@
+import { DEFAULT_LIMITS, type PinchLimits } from './calibration';
 import { OneEuroPoint } from './oneEuro';
 import {
-  dist, dist3, FINGER_TIPS, INDEX_PIP, INDEX_TIP, mid, MIDDLE_MCP, palmSize, THUMB_TIP, WRIST,
+  dist, dist3, FINGER_TIPS, INDEX_PIP, INDEX_TIP, mid, MIDDLE_MCP, MIDDLE_TIP, palmSize, THUMB_TIP, WRIST,
   type Point, type RawHand,
 } from './types';
 
@@ -24,12 +25,12 @@ export interface HandOptions {
   lookaheadMs: number;
   /** 1 is normal; higher accepts a looser pinch. */
   sensitivity?: number;
+  /** Limits fitted to this player. */
+  limits?: PinchLimits;
   /** Optional trained classifier; replaces the distance rule for pinches. */
   isPinch?: (landmarks: Point[], label: 'Left' | 'Right') => boolean | null;
 }
 
-const PINCH_ON = 0.32;
-const PINCH_OFF = 0.5;
 /** A change must last this long to count, so one noisy frame is ignored. */
 const START_MS = 25;
 const END_MS = 55;
@@ -42,6 +43,18 @@ const MAX_JUMP = 0.45;
  * the fingertips and made it miss real pinches.
  */
 export const pinchRatio = (h: RawHand) => dist(h.landmarks[THUMB_TIP], h.landmarks[INDEX_TIP]) / palmSize(h.landmarks);
+
+/**
+ * Below 1 the hand looks pinched. Either the fingertips are very close, or they
+ * are fairly close and the thumb is much nearer the index than the middle
+ * finger. The second cue still works when the tips are placed slightly wrong.
+ */
+export function pinchScore(h: RawHand): number {
+  const gap = pinchRatio(h);
+  const palm = palmSize(h.landmarks);
+  const versusMiddle = gap / Math.max(dist(h.landmarks[THUMB_TIP], h.landmarks[MIDDLE_TIP]) / palm, 0.05);
+  return Math.min(gap / 0.32, Math.max(gap / 0.5, versusMiddle / 0.6));
+}
 
 /** How far a fingertip reaches past its middle joint, from the wrist. Below 1 the finger is curled. */
 export function reach(h: RawHand, tip: number): number {
@@ -142,8 +155,9 @@ export class HandTracks {
 
       const learned = opt.isPinch?.(h.landmarks, h.label) ?? null;
       // Two thresholds stop a borderline pinch from flickering.
-      const limit = (s.pinching ? PINCH_OFF : PINCH_ON) * (opt.sensitivity ?? 1);
-      const looks = learned ?? (pinchRatio(h) < limit && (s.pinching || reach(h, INDEX_TIP) > FOLDED));
+      const limits = opt.limits ?? DEFAULT_LIMITS;
+      const limit = (s.pinching ? limits.hold : limits.start) * (opt.sensitivity ?? 1);
+      const looks = learned ?? (pinchScore(h) < limit && (s.pinching || reach(h, INDEX_TIP) > FOLDED));
       if (looks === s.pinching) s.changing = null;
       else {
         s.changing ??= t;
