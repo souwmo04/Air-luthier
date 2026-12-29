@@ -10,3 +10,17 @@ Everything runs in the browser. Camera video never leaves the device.
 - **Record:** replay a performance, share it as a link, or export a video
 - **Learn:** three songs with timing scores
 - **Measure:** a vision lab that tests the tracking and trains your own gesture model
+
+## How it works
+| Step | Method | Code |
+|---|---|---|
+| Find hands | MediaPipe Hand Landmarker, 21 points per hand | `src/vision/detector.ts` |
+| Keep hands apart | Closest-pair matching, tolerant of left/right flicker | `src/vision/hands.ts` |
+| Remove jitter | One Euro filter: smooth when still, quick when moving | `src/vision/oneEuro.ts` |
+| Detect a pinch | Thumb-index distance over palm size, with two thresholds | `src/vision/hands.ts` |
+| Detect a pluck | Crossing test on the fingertip's path between frames | `src/engine/instrument.ts` |
+| Make the sound | Karplus-Strong synthesis with fractional-delay tuning | `src/audio/karplus.ts` |
+| Classify gestures | Neural network and Adam optimiser, no ML library | `src/vision/classifier.ts` |
+| Follow a point | Pyramidal Lucas-Kanade optical flow | `src/vision/opticalFlow.ts` |
+
+MediaPipe is the only pretrained part. The rest is implemented here.
