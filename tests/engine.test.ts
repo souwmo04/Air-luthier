@@ -118,3 +118,31 @@ describe('plucking', () => {
     expect(i.update([point(0.7, 0.8, 4)], 600).plucks).toHaveLength(0);
   });
 });
+
+describe('string synthesis', () => {
+  // Finds the period by autocorrelation with sub-sample interpolation.
+  const measure = (x: Float32Array, rate: number, near: number) => {
+    const from = Math.floor(rate * 0.1);
+    const corr = (lag: number) => {
+      let s = 0;
+      for (let i = 0; i < 6000; i++) s += x[from + i] * x[from + i + lag];
+      return s;
+    };
+    const guess = rate / near;
+    let best = Math.floor(guess * 0.9);
+    for (let l = best; l <= guess * 1.1; l++) if (corr(l) > corr(best)) best = l;
+    const [a, b, c] = [corr(best - 1), corr(best), corr(best + 1)];
+    return rate / (best + (a - c) / (2 * (a - 2 * b + c)));
+  };
+  it.each([82.4, 220, 440, 880])('is in tune at %f Hz', (f) => {
+    const x = pluckedString(f, 44100, 1, { decay: 3, brightness: 0.7, pick: 0.2 });
+    const cents = 1200 * Math.log2(measure(x, 44100, f) / f);
+    expect(Math.abs(cents)).toBeLessThan(8);
+  });
+  it('fades out and never clips', () => {
+    const x = pluckedString(220, 44100, 2, { decay: 2, brightness: 0.7, pick: 0.2 });
+    const rms = (a: number) => Math.sqrt(x.slice(a, a + 4000).reduce((s, v) => s + v * v, 0) / 4000);
+    expect(rms(60000)).toBeLessThan(rms(1000) * 0.5);
+    expect(Math.max(...x.slice(0, 20000).map(Math.abs))).toBeLessThanOrEqual(1);
+  });
+});
