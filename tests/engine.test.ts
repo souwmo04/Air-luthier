@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pluckedString } from '../src/audio/karplus';
 import { Instrument, TRASH } from '../src/engine/instrument';
 import { MAX_LENGTH, noteName, pitchOf, SCALES, snap } from '../src/engine/music';
+import { Wave } from '../src/render/wave';
 import type { HandInput } from '../src/vision/hands';
 
 const pinch = (id: number, x: number, y: number, pinching = true): HandInput => ({ id, pinching, pinch: { x, y }, tips: [] });
@@ -93,6 +94,8 @@ describe('building', () => {
     expect(i.strings).toHaveLength(0);
     expect(i.draft).not.toBeNull();
     i.update([pinch(1, 0.3, 0.5)], 400);
+    expect(i.strings).toHaveLength(0); // still waiting for the lost hand
+    i.update([pinch(1, 0.3, 0.5)], 500);
     expect(i.strings).toHaveLength(1);
   });
   it('moves one end, moves the whole string, and bins it', () => {
@@ -134,6 +137,14 @@ describe('plucking', () => {
     const loud = i.update([point(0.7, 0.4)], 199).plucks;
     expect(loud[0].velocity).toBeGreaterThan(soft[0].velocity);
   });
+  it('hears fingers that cross together as one strum', () => {
+    const i = ready();
+    const fingers = (y: number): HandInput => ({
+      ...point(0.7, y), tips: [8, 12, 16].map((finger, k) => ({ finger, p: { x: 0.6 + k * 0.05, y } })),
+    });
+    i.update([fingers(0.4)], 0);
+    expect(i.update([fingers(0.6)], 33).plucks).toHaveLength(1);
+  });
   it('catches a finger that jumps right over the string between frames', () => {
     const i = ready();
     i.update([point(0.7, 0.2)], 0);
@@ -149,6 +160,22 @@ describe('plucking', () => {
     expect(i.update([pinch(3, 0.7, 0.8)], 165).plucks).toHaveLength(0);
     i.update([point(0.7, 0.2, 4)], 200);
     expect(i.update([point(0.7, 0.8, 4)], 600).plucks).toHaveLength(0);
+  });
+});
+
+describe('string motion', () => {
+  it.each([1 / 144, 1 / 60, 1 / 20])('stays bounded, keeps its ends still and settles at a %f s step', (dt) => {
+    const w = new Wave();
+    for (let k = 0; k < 5; k++) w.pluck(0.3, 0.03);
+    let peak = 0;
+    for (let t = 0; t < 8; t += dt) {
+      w.step(dt);
+      peak = Math.max(peak, ...w.y.map(Math.abs));
+      expect(w.y[0]).toBe(0);
+      expect(w.y[Wave.N - 1]).toBe(0);
+    }
+    expect(peak).toBeLessThan(0.3);
+    expect(w.energy).toBe(0);
   });
 });
 
