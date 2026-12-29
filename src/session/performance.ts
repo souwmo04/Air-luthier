@@ -52,3 +52,42 @@ export class Recorder {
     return { name, aspect: round(this.aspect), duration: this.at(t), events: this.events };
   }
 }
+
+async function pump(data: Uint8Array<ArrayBuffer>, through: GenericTransformStream, limit: number) {
+  const reader = new Blob([data]).stream().pipeThrough(through).getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    // A tiny link could otherwise expand to fill memory.
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error('This performance is too large.');
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** Packs a performance into text that fits in a link. */
+export async function encode(p: Performance): Promise<string> {
+  const bytes = await pump(new TextEncoder().encode(JSON.stringify(p)), new CompressionStream('deflate-raw'), MAX_JSON);
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function decode(text: string): Promise<Performance> {
+  const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  const json = await pump(bytes, new DecompressionStream('deflate-raw'), MAX_JSON);
+  return validate(JSON.parse(new TextDecoder().decode(json)));
+}
