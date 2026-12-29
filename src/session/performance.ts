@@ -91,3 +91,60 @@ export async function decode(text: string): Promise<Performance> {
   const json = await pump(bytes, new DecompressionStream('deflate-raw'), MAX_JSON);
   return validate(JSON.parse(new TextDecoder().decode(json)));
 }
+
+/** Links come from strangers, so everything is checked and rebuilt field by field. */
+export function validate(input: unknown): Performance {
+  const bad = () => new Error('This performance link is damaged.');
+  const obj = (v: unknown): Record<string, unknown> => {
+    if (typeof v !== 'object' || v === null) throw bad();
+    return v as Record<string, unknown>;
+  };
+  const num = (v: unknown, lo: number, hi: number): number => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad();
+    return v;
+  };
+  const list = (v: unknown, max: number): unknown[] => {
+    if (!Array.isArray(v) || v.length > max) throw bad();
+    return v;
+  };
+  const point = (v: unknown) => {
+    const o = obj(v);
+    return { x: num(o.x, -5, 10), y: num(o.y, -5, 10) };
+  };
+  const p = obj(input);
+  const duration = num(p.duration, 0, MAX_MS + 1000);
+  const events = list(p.events, MAX_EVENTS + 100).map((e): Event => {
+    const o = obj(e);
+    const t = num(o.t, 0, duration + 1000);
+    if ('strings' in o) {
+      return {
+        t,
+        strings: list(o.strings, MAX_STRINGS).map((v) => {
+          const s = obj(v);
+          return {
+            id: num(s.id, 0, 1e6), a: point(s.a), b: point(s.b),
+            ...(s.midi === undefined ? {} : { midi: num(s.midi, 0, 127) }),
+          };
+        }),
+      };
+    }
+    if ('tuning' in o) {
+      const u = obj(o.tuning);
+      if (!Object.hasOwn(INSTRUMENTS, String(u.instrument)) || !Object.hasOwn(SCALES, String(u.scale))) throw bad();
+      return {
+        t,
+        tuning: {
+          instrument: u.instrument as InstrumentId, scale: u.scale as ScaleId, root: Math.round(num(u.root, 0, 11)),
+        },
+      };
+    }
+    const k = obj(o.pluck);
+    return { t, pluck: { id: num(k.id, 0, 1e6), at: num(k.at, 0, 1), velocity: num(k.velocity, 0, 1) } };
+  });
+  return {
+    name: String(p.name ?? 'Untitled').slice(0, 60),
+    aspect: num(p.aspect, 0.3, 4),
+    duration,
+    events: events.sort((a, b) => a.t - b.t),
+  };
+}
