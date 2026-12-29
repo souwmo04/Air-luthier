@@ -101,3 +101,27 @@ describe('gesture classifier', () => {
     expect(GestureNet.train(samples, 2).w).toEqual(GestureNet.train(samples, 2).w);
   });
 });
+
+describe('optical flow', () => {
+  const image = (dx: number, dy: number): Gray => {
+    const data = new Float32Array(160 * 120);
+    for (let y = 0; y < 120; y++)
+      for (let x = 0; x < 160; x++) {
+        const u = x - dx;
+        const v = y - dy;
+        data[y * 160 + x] =
+          128 + 40 * Math.sin(u / 6) * Math.cos(v / 7) + 30 * Math.sin((u + v) / 15) + 25 * Math.cos(u / 21 - v / 17);
+      }
+    return { width: 160, height: 120, data };
+  };
+  it.each([[0.4, -0.3], [3, 2], [9, -7]])('recovers a shift of (%f, %f) pixels', (dx, dy) => {
+    const p = trackPoint(pyramid(image(0, 0)), pyramid(image(dx, dy)), { x: 80, y: 60 })!;
+    expect(p.x).toBeCloseTo(80 + dx, 0);
+    expect(p.y).toBeCloseTo(60 + dy, 0);
+    expect(Math.hypot(p.x - 80 - dx, p.y - 60 - dy)).toBeLessThan(0.3);
+  });
+  it('gives up on a blank wall', () => {
+    const flat: Gray = { width: 160, height: 120, data: new Float32Array(160 * 120).fill(90) };
+    expect(trackPoint(pyramid(flat), pyramid(flat), { x: 80, y: 60 })).toBeNull();
+  });
+});
