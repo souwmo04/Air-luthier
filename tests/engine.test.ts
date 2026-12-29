@@ -84,3 +84,37 @@ describe('building', () => {
     expect(i.strings).toHaveLength(0);
   });
 });
+
+describe('plucking', () => {
+  const ready = () => {
+    const i = new Instrument();
+    i.add({ x: 0.2, y: 0.5 }, { x: 1.2, y: 0.5 });
+    return i;
+  };
+  it('fires once per crossing, louder when faster', () => {
+    const i = ready();
+    i.update([point(0.7, 0.48)], 0);
+    const soft = i.update([point(0.7, 0.51)], 33).plucks;
+    expect(soft).toHaveLength(1);
+    expect(soft[0].at).toBeCloseTo(0.5);
+    expect(i.update([point(0.7, 0.55)], 66).plucks).toHaveLength(0);
+    const loud = i.update([point(0.7, 0.4)], 199).plucks;
+    expect(loud[0].velocity).toBeGreaterThan(soft[0].velocity);
+  });
+  it('catches a finger that jumps right over the string between frames', () => {
+    const i = ready();
+    i.update([point(0.7, 0.2)], 0);
+    expect(i.update([point(0.7, 0.8)], 33).plucks).toHaveLength(1);
+  });
+  it('stays silent for slow drift, a miss, a pinch and reappearing hands', () => {
+    const i = ready();
+    i.update([point(0.7, 0.499)], 0);
+    expect(i.update([point(0.7, 0.505)], 33).plucks).toHaveLength(0);
+    i.update([point(1.4, 0.4, 2)], 66);
+    expect(i.update([point(1.4, 0.6, 2)], 99).plucks).toHaveLength(0);
+    i.update([pinch(3, 0.7, 0.2)], 132);
+    expect(i.update([pinch(3, 0.7, 0.8)], 165).plucks).toHaveLength(0);
+    i.update([point(0.7, 0.2, 4)], 200);
+    expect(i.update([point(0.7, 0.8, 4)], 600).plucks).toHaveLength(0);
+  });
+});
