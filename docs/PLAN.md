@@ -16,3 +16,11 @@
 | 4. Sessions | Recording, replay, share links, video export, timed lessons | A shared link replays |
 | 5. Vision lab | Gesture training, optical flow comparison, robustness test | Each reports numbers |
 | 6. Release | Tests, README, GitHub Pages workflow | Production build works |
+
+## Main risks
+| Risk | Response |
+|---|---|
+| Sound feels late | Show a live delay estimate; optional motion prediction |
+| False plucks | Minimum speed and a short cooldown per finger and string |
+| Hands swap identity | Match hands by position, not only by left/right label |
+| Classifier looks better than it is | Test on people left out of training |
