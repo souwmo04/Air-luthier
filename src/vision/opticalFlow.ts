@@ -35,3 +35,17 @@ export function pyramid(g: Gray, levels = 4): Gray[] {
   }
   return out;
 }
+
+function sample(g: Gray, x: number, y: number): number {
+  const cx = Math.min(Math.max(x, 0), g.width - 1.001);
+  const cy = Math.min(Math.max(y, 0), g.height - 1.001);
+  const x0 = Math.floor(cx);
+  const y0 = Math.floor(cy);
+  const fx = cx - x0;
+  const fy = cy - y0;
+  const i = y0 * g.width + x0;
+  return (
+    (g.data[i] * (1 - fx) + g.data[i + 1] * fx) * (1 - fy) +
+    (g.data[i + g.width] * (1 - fx) + g.data[i + g.width + 1] * fx) * fy
+  );
+}
