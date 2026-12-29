@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GESTURES, GestureNet, handFeatures, leaveOnePersonOut, rng, type Sample } from '../src/vision/classifier';
-import { HandTracks, pinchRatio } from '../src/vision/hands';
+import { HandTracks, pinchRatio, realHands } from '../src/vision/hands';
 import { OneEuroPoint } from '../src/vision/oneEuro';
 import { pyramid, trackPoint, type Gray } from '../src/vision/opticalFlow';
 import type { Point, RawHand } from '../src/vision/types';
@@ -58,11 +58,49 @@ describe('hand tracks', () => {
   it('uses two thresholds for pinching', () => {
     const h = new HandTracks();
     const at = (gap: number, t: number) => h.update([hand(0.5, 0.6, gap)], t, opt)[0].pinching;
-    expect(pinchRatio(hand(0.5, 0.6, 0.033).landmarks)).toBeCloseTo(0.33, 1);
-    expect(at(0.033, 0)).toBe(false);
-    expect(at(0.01, 33)).toBe(true);
-    expect(at(0.033, 66)).toBe(true);
-    expect(at(0.08, 99)).toBe(false);
+    expect(pinchRatio(hand(0.5, 0.6, 0.033))).toBeCloseTo(0.33, 1);
+    expect(at(0.04, 0)).toBe(false);
+    at(0.01, 33);
+    expect(at(0.01, 66)).toBe(true);
+    expect(at(0.04, 99)).toBe(true);
+    at(0.08, 132);
+    at(0.08, 165);
+    expect(at(0.08, 198)).toBe(false);
+  });
+  it('ignores a single noisy frame, both ways', () => {
+    const h = new HandTracks();
+    const at = (gap: number, t: number) => h.update([hand(0.5, 0.6, gap)], t, opt)[0].pinching;
+    expect([0.1, 0.01, 0.1, 0.1].map((g, i) => at(g, i * 33))).toEqual([false, false, false, false]);
+    at(0.01, 132);
+    expect([0.01, 0.1, 0.01, 0.01].map((g, i) => at(g, 165 + i * 33))).toEqual([true, true, true, true]);
+  });
+  it('holds the pinch point still while the fingers open', () => {
+    const h = new HandTracks();
+    for (let i = 0; i < 5; i++) h.update([hand(0.5, 0.6, 0.01)], i * 33, opt);
+    const [before] = h.update([hand(0.5, 0.6, 0.01)], 165, opt);
+    const [opening] = h.update([hand(0.5, 0.6, 0.12)], 198, opt);
+    expect(opening.pinching).toBe(true);
+    expect(opening.pinch).toEqual(before.pinch);
+  });
+  it('does not mistake a fist for a pinch, or pluck with a curled finger', () => {
+    const fist = hand(0.5, 0.6, 0.01);
+    fist.landmarks[6] = { x: 0.5, y: 0.44 };
+    fist.landmarks[8] = { x: 0.5, y: 0.51 };
+    fist.landmarks[4] = { x: 0.51, y: 0.52 };
+    const h = new HandTracks();
+    h.update([fist], 0, opt);
+    h.update([fist], 33, opt);
+    const [r] = h.update([fist], 66, opt);
+    expect(r.pinching).toBe(false);
+    expect(r.tips).toHaveLength(0);
+  });
+  it('drops duplicate and tiny false hands but keeps two real ones', () => {
+    const real = hand(0.5, 0.6, 0.1);
+    const tiny = { ...real, landmarks: hand(1.2, 0.9, 0.1).landmarks.map((p) => ({ x: 1 + p.x * 0.3, y: 0.6 + p.y * 0.3 })) };
+    expect(realHands([real, hand(0.51, 0.6, 0.1)])).toHaveLength(1);
+    expect(realHands([real, hand(0.8, 0.6, 0.1)])).toHaveLength(2);
+    expect(realHands([tiny, real])).toEqual([real]);
+    expect(realHands([])).toEqual([]);
   });
 });
 

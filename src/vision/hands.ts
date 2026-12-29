@@ -1,6 +1,7 @@
 import { OneEuroPoint } from './oneEuro';
 import {
-  dist, FINGER_TIPS, INDEX_TIP, mid, palmSize, THUMB_TIP, WRIST, type Point, type RawHand,
+  dist, dist3, FINGER_TIPS, INDEX_PIP, INDEX_TIP, mid, MIDDLE_MCP, palmSize, THUMB_TIP, WRIST,
+  type Point, type RawHand,
 } from './types';
 
 /** What the instrument needs to know about one hand (or the mouse). */
@@ -21,16 +22,65 @@ export interface HandOptions {
   allFingers: boolean;
   /** Move fingertips this far ahead along their motion, to hide camera delay. */
   lookaheadMs: number;
+  /** 1 is normal; higher accepts a looser pinch. */
+  sensitivity?: number;
   /** Optional trained classifier; replaces the distance rule for pinches. */
   isPinch?: (landmarks: Point[], label: 'Left' | 'Right') => boolean | null;
 }
 
-const PINCH_ON = 0.26;
-const PINCH_OFF = 0.42;
+const PINCH_ON = 0.32;
+const PINCH_OFF = 0.5;
+/** A change must last this long to count, so one noisy frame is ignored. */
+const START_MS = 25;
+const END_MS = 55;
 const LOST_AFTER_MS = 220;
 const MAX_JUMP = 0.45;
 
-export const pinchRatio = (lm: Point[]) => dist(lm[THUMB_TIP], lm[INDEX_TIP]) / palmSize(lm);
+/**
+ * Gap between thumb and index finger, relative to palm size. This uses the
+ * flat image only: on hand-labelled frames, MediaPipe's depth was too noisy at
+ * the fingertips and made it miss real pinches.
+ */
+export const pinchRatio = (h: RawHand) => dist(h.landmarks[THUMB_TIP], h.landmarks[INDEX_TIP]) / palmSize(h.landmarks);
+
+/** How far a fingertip reaches past its middle joint, from the wrist. Below 1 the finger is curled. */
+export function reach(h: RawHand, tip: number): number {
+  const joint = tip - INDEX_TIP + INDEX_PIP;
+  const w = h.world;
+  return w
+    ? dist3(w[tip], w[WRIST]) / Math.max(dist3(w[joint], w[WRIST]), 1e-6)
+    : dist(h.landmarks[tip], h.landmarks[WRIST]) / Math.max(dist(h.landmarks[joint], h.landmarks[WRIST]), 1e-6);
+}
+
+/** In a fist the thumb also rests near the index fingertip, but that finger is folded into the palm. */
+const FOLDED = 0.7;
+/** Only a finger that is at least roughly straight can pluck. */
+const STRAIGHT = 0.85;
+
+/** Palm size, as a share of picture height, below which a hand is too small to play with. */
+const MIN_PALM = 0.085;
+/** One player's hands never look this different in size. */
+const MIN_RELATIVE = 0.4;
+
+/**
+ * Removes false hands. MediaPipe sometimes sees tiny "hands" in clothing, or
+ * reports the same hand twice.
+ */
+export function realHands(raw: RawHand[]): RawHand[] {
+  const sizes = raw.map((h) => palmSize(h.landmarks));
+  const smallest = Math.max(MIN_PALM, MIN_RELATIVE * Math.max(0, ...sizes));
+  const kept: RawHand[] = [];
+  raw.forEach((h, i) => {
+    if (sizes[i] < smallest) return;
+    const same = kept.some((o) => {
+      const limit = 0.4 * palmSize(o.landmarks);
+      const close = (p: number) => dist(h.landmarks[p], o.landmarks[p]) < limit;
+      return close(WRIST) && close(MIDDLE_MCP);
+    });
+    if (!same) kept.push(h);
+  });
+  return kept;
+}
 
 interface Slot {
   id: number;
@@ -38,6 +88,10 @@ interface Slot {
   wrist: Point;
   seen: number;
   pinching: boolean;
+  /** When the hand first looked different from `pinching`. */
+  changing: number | null;
+  /** Last pinch position before the fingers began to open. */
+  held: Point | null;
   filters: Map<number, OneEuroPoint>;
 }
 
@@ -50,7 +104,8 @@ export class HandTracks {
     this.slots = [];
   }
 
-  update(raw: RawHand[], t: number, opt: HandOptions): TrackedHand[] {
+  update(detected: RawHand[], t: number, opt: HandOptions): TrackedHand[] {
+    const raw = realHands(detected);
     this.slots = this.slots.filter((s) => t - s.seen <= LOST_AFTER_MS);
 
     // Closest pairs first. The left/right label only nudges the choice because
@@ -77,7 +132,7 @@ export class HandTracks {
       if (!s) {
         s = {
           id: this.nextId++, label: h.label, wrist: h.landmarks[WRIST],
-          seen: t, pinching: false, filters: new Map(),
+          seen: t, pinching: false, changing: null, held: null, filters: new Map(),
         };
         this.slots.push(s);
       }
@@ -86,9 +141,17 @@ export class HandTracks {
       s.label = h.label;
 
       const learned = opt.isPinch?.(h.landmarks, h.label) ?? null;
-      const ratio = pinchRatio(h.landmarks);
       // Two thresholds stop a borderline pinch from flickering.
-      s.pinching = learned ?? (s.pinching ? ratio < PINCH_OFF : ratio < PINCH_ON);
+      const limit = (s.pinching ? PINCH_OFF : PINCH_ON) * (opt.sensitivity ?? 1);
+      const looks = learned ?? (pinchRatio(h) < limit && (s.pinching || reach(h, INDEX_TIP) > FOLDED));
+      if (looks === s.pinching) s.changing = null;
+      else {
+        s.changing ??= t;
+        if (t - s.changing >= (looks ? START_MS : END_MS)) {
+          s.pinching = looks;
+          s.changing = null;
+        }
+      }
 
       const smooth = (i: number) => {
         let f = s.filters.get(i);
@@ -100,13 +163,16 @@ export class HandTracks {
       };
       const thumb = smooth(THUMB_TIP).p;
       const tips = FINGER_TIPS.map((finger) => ({ finger, ...smooth(finger) }));
-      const playing = opt.allFingers ? tips : tips.slice(0, 1);
+      const playing = (opt.allFingers ? tips : tips.slice(0, 1)).filter(({ finger }) => reach(h, finger) > STRAIGHT);
+      // Opening the fingers moves their midpoint, so hold the last firm position.
+      const point = mid(thumb, tips[0].p);
+      if (!(s.pinching && s.changing !== null && s.held)) s.held = point;
       return {
         id: s.id,
         label: h.label,
         landmarks: h.landmarks,
         pinching: s.pinching,
-        pinch: mid(thumb, tips[0].p),
+        pinch: { ...s.held! },
         tips: s.pinching ? [] : playing.map(({ finger, ahead }) => ({ finger, p: ahead })),
       };
     });

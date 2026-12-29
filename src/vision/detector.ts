@@ -55,6 +55,7 @@ export class HandDetector {
     const r = this.lm.detectForVideo(input, this.lastT);
     return r.landmarks.map((points, i) => ({
       landmarks: points.map((p) => ({ x: (1 - p.x) * aspect, y: p.y })),
+      world: r.worldLandmarks[i]?.map(({ x, y, z }) => ({ x, y, z })),
       label: r.handedness[i]?.[0]?.categoryName === 'Left' ? 'Left' : 'Right',
     }));
   }

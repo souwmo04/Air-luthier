@@ -7,14 +7,21 @@ export interface Point {
   y: number;
 }
 
+export interface Point3 extends Point {
+  z: number;
+}
+
 export interface RawHand {
   landmarks: Point[]; // 21 points, stage coordinates
+  /** The same points in metres, including depth. */
+  world?: Point3[];
   label: 'Left' | 'Right';
 }
 
 export const WRIST = 0;
 export const THUMB_TIP = 4;
 export const INDEX_MCP = 5;
+export const INDEX_PIP = 6;
 export const INDEX_TIP = 8;
 export const MIDDLE_MCP = 9;
 export const PINKY_MCP = 17;
@@ -29,6 +36,7 @@ export const BONES: [number, number][] = [
 ];
 
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+export const dist3 = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 /** The larger of palm length and width, so the size survives a tilted hand. */
