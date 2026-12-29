@@ -31,3 +31,13 @@ MediaPipe is the only pretrained part. The rest is implemented here.
 - **Gesture training:** record samples, train in the browser, and test on people left out of training
 
 Results depend on your camera, light and computer, so run the tests on your own setup before quoting numbers.
+
+## Run it
+Needs Node.js 22 or newer.
+
+```
+npm install
+npm run dev
+```
+
+`npm test` runs the tests and `npm run build` makes the production site in `dist/`. The first camera session downloads the hand model from Google.
