@@ -13,7 +13,7 @@ export interface Scene {
   label: (s: AirString) => string;
   draft: { a: Point; b: Point } | null;
   draftLabel: string;
-  hands: { landmarks: Point[]; pinching: boolean }[];
+  hands: { landmarks: Point[]; pinching: boolean; pinch: Point }[];
   showTrash: boolean;
   lesson: { run: LessonRun; t: number } | null;
   showLabels: boolean;
@@ -76,6 +76,7 @@ export class Renderer {
       ctx.setLineDash([]);
       this.text(s.draftLabel, (s.draft.a.x + s.draft.b.x) / 2, (s.draft.a.y + s.draft.b.y) / 2 - 0.03, 0.036);
     }
+    for (const h of s.hands) if (h.pinching) this.pinchRing(h.pinch);
     if (s.lesson) this.lesson(s, s.lesson);
     this.drawSparks(t);
     this.last = t;
@@ -129,7 +130,7 @@ export class Renderer {
     }
   }
 
-  private hand(h: { landmarks: Point[]; pinching: boolean }) {
+  private hand(h: Scene['hands'][number]) {
     const { ctx } = this;
     const lm = h.landmarks;
     ctx.strokeStyle = 'rgba(255, 236, 205, 0.4)';
@@ -147,6 +148,16 @@ export class Renderer {
       ctx.arc(lm[i].x, lm[i].y, main ? 0.009 : 0.005, 0, 7);
       ctx.fill();
     }
+  }
+
+  /** Shows that a pinch was recognised, and exactly where. */
+  private pinchRing(p: Point) {
+    const { ctx } = this;
+    ctx.strokeStyle = '#ffb13d';
+    ctx.lineWidth = 0.004;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 0.024, 0, 7);
+    ctx.stroke();
   }
 
   private trash() {

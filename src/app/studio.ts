@@ -21,6 +21,9 @@ export interface StudioState {
   locked: boolean;
   allFingers: boolean;
   boost: boolean;
+  /** Pinch and drag with one hand to draw a string. */
+  oneHand: boolean;
+  sensitivity: number;
   lookaheadMs: number;
   showLabels: boolean;
   recording: boolean;
@@ -71,13 +74,16 @@ export class Studio {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
     const saved = store.setup();
+    const options = store.options();
     this.state = {
-      mode: 'idle', loading: null, strings: 0, canUndo: false, locked: false, allFingers: false, boost: false,
+      mode: 'idle', loading: null, strings: 0, canUndo: false, locked: false, allFingers: options?.allFingers ?? false,
+      boost: options?.boost ?? false, oneHand: options?.oneHand ?? true, sensitivity: options?.sensitivity ?? 1,
       lookaheadMs: 0, showLabels: true, recording: false, playing: null, lesson: null, result: null,
       finished: null, video: null, stats: null,
       tuning: saved?.tuning ?? { instrument: 'guitar', scale: 'pentatonic', root: 0 },
     };
     this.instrument.setStrings(saved?.strings ?? starter(this.aspect));
+    this.instrument.oneHand = this.state.oneHand;
     this.commit(false);
     this.resize();
     canvas.addEventListener('pointerdown', this.onPointer);
@@ -168,7 +174,7 @@ export class Studio {
     const begin = performance.now();
     const raw = this.detector.detect(this.source.el, this.aspect, now);
     const done = performance.now();
-    const options: HandOptions = { allFingers: this.state.allFingers, lookaheadMs: this.state.lookaheadMs };
+    const options: HandOptions = { allFingers: this.state.allFingers, lookaheadMs: this.state.lookaheadMs, sensitivity: this.state.sensitivity };
     if (this.model) {
       const m = this.model;
       options.isPinch = (lm, label) => {
@@ -187,7 +193,7 @@ export class Studio {
       this.set({
         stats: {
           fps: (m.frames * 1000) / (done - m.since), inferenceMs: median(m.inference),
-          delayMs: median(m.delay), hands: raw.length,
+          delayMs: median(m.delay), hands: this.hands.length,
         },
       });
       this.meter = { since: done, frames: 0, inference: [], delay: [] };
@@ -279,13 +285,19 @@ export class Studio {
     if (!this.lesson && !this.replay) store.saveSetup(this.committed, this.state.tuning);
   }
 
-  setOption(patch: Partial<Pick<StudioState, 'locked' | 'allFingers' | 'boost' | 'lookaheadMs' | 'showLabels'>>) {
+  setOption(patch: Partial<Pick<StudioState, 'locked' | 'allFingers' | 'boost' | 'oneHand' | 'sensitivity' | 'lookaheadMs' | 'showLabels'>>) {
     if (patch.locked !== undefined) {
       this.instrument.locked = patch.locked || !!this.lesson;
       this.instrument.release();
     }
     if (patch.boost !== undefined) void this.detector?.setBoost(patch.boost);
+    if (patch.oneHand !== undefined) {
+      this.instrument.oneHand = patch.oneHand;
+      this.instrument.release();
+    }
     this.set(patch);
+    const { allFingers, boost, oneHand, sensitivity } = this.state;
+    store.saveOptions({ allFingers, boost, oneHand, sensitivity });
   }
 
   setVolume(v: number) {

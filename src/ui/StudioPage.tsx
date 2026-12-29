@@ -79,8 +79,8 @@ function Overlay({ studio, shared }: { studio: Studio; shared: string | null }) 
         <>
           <h1>Build an instrument out of thin air</h1>
           <p>
-            Pinch with both hands and pull apart to stretch a string. Flick a finger through it to play.
-            Longer strings sound lower.
+            Pinch your thumb and index finger, drag, and let go to draw a string. Or pinch with both hands and pull
+            apart. Flick a finger through it to play. Longer strings sound lower.
           </p>
           {gift && (
             <button className="primary" onClick={() => studio.play(gift)}>Play “{gift.name}”</button>
@@ -190,6 +190,15 @@ function Panel({ studio }: { studio: Studio }) {
           <button disabled={busy} onClick={() => studio.loadStarter()}>Starter harp</button>
           <button disabled={!s.strings || busy} onClick={() => studio.clear()}>Remove all</button>
         </div>
+        <label className="check"><input type="checkbox" checked={s.oneHand} onChange={(e) => studio.setOption({ oneHand: e.target.checked })} /> Draw strings with one hand</label>
+        <small>{s.oneHand ? 'Pinch in an empty spot, drag, then let go. Both hands work too.' : 'Pinch with both hands and pull apart.'}</small>
+        <label>Pinch detection
+          <select value={s.sensitivity} onChange={(e) => studio.setOption({ sensitivity: Number(e.target.value) })}>
+            <option value={0.8}>Strict: fingers must touch</option>
+            <option value={1}>Normal</option>
+            <option value={1.3}>Easy: fingers nearly touch</option>
+          </select>
+        </label>
         <label className="check"><input type="checkbox" checked={s.locked} onChange={(e) => studio.setOption({ locked: e.target.checked })} /> Lock strings while playing</label>
         <label className="check"><input type="checkbox" checked={s.showLabels} onChange={(e) => studio.setOption({ showLabels: e.target.checked })} /> Show note names</label>
         <label className="check"><input type="checkbox" checked={s.allFingers} onChange={(e) => studio.setOption({ allFingers: e.target.checked })} /> Play with all four fingers</label>

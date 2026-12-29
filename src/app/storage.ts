@@ -25,7 +25,16 @@ function write(key: string, value: unknown): boolean {
   }
 }
 
+export interface Options {
+  allFingers: boolean;
+  boost: boolean;
+  oneHand: boolean;
+  sensitivity: number;
+}
+
 export const store = {
+  options: () => read<Partial<Options>>('options'),
+  saveOptions: (o: Options) => write('options', o),
   setup: () => read<{ strings: AirString[]; tuning: Tuning }>('setup'),
   saveSetup: (strings: AirString[], tuning: Tuning) => write('setup', { strings, tuning }),
   performances: () => read<Performance[]>('performances') ?? [],
