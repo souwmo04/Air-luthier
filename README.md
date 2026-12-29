@@ -44,3 +44,8 @@ npm run dev
 
 ## Deploy
 Push to `main` on GitHub, then choose **Settings → Pages → Source → GitHub Actions**. The included workflow tests, builds and publishes the site.
+
+## Limits
+- Dim rooms and hands far from the camera reduce tracking. Try **Boost for dim rooms**.
+- The delay shown is an estimate. It leaves out camera exposure and Bluetooth audio, so use wired headphones or speakers.
+- Performances are saved in one browser. Use a link to move them.
