@@ -27,6 +27,8 @@ export const MIDDLE_MCP = 9;
 export const MIDDLE_TIP = 12;
 export const PINKY_MCP = 17;
 export const FINGER_TIPS = [8, 12, 16, 20];
+/** Every fingertip, thumb included. */
+export const ALL_TIPS = [THUMB_TIP, ...FINGER_TIPS];
 
 export const BONES: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],

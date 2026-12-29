@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calibrate } from '../src/vision/calibration';
 import { GESTURES, GestureNet, handFeatures, leaveOnePersonOut, rng, type Sample } from '../src/vision/classifier';
-import { HandTracks, pinchRatio, pinchScore, realHands } from '../src/vision/hands';
+import { bestPinch, HandTracks, pinchRatio, pinchScore, realHands } from '../src/vision/hands';
 import { OneEuroPoint } from '../src/vision/oneEuro';
 import { pyramid, trackPoint, type Gray } from '../src/vision/opticalFlow';
 import type { Point, RawHand } from '../src/vision/types';
@@ -75,6 +75,43 @@ describe('hand tracks', () => {
     expect(pinchScore(loose)).toBeLessThan(1);
     loose.landmarks[12] = { x: 0.5, y: 0.41 };
     expect(pinchScore(loose)).toBeGreaterThan(1);
+  });
+  it('accepts the thumb against any outstretched finger, but not a curled one', () => {
+    for (const finger of [12, 16, 20]) {
+      const h = hand(0.5, 0.6, 0.12);
+      const out = { x: 0.62 + finger * 0.002, y: 0.38 };
+      h.landmarks[finger] = out;
+      h.landmarks[4] = { x: out.x + 0.005, y: out.y };
+      expect(bestPinch(h).finger).toBe(finger);
+      const tracks = new HandTracks();
+      tracks.update([h], 0, opt);
+      const [t] = tracks.update([h], 33, opt);
+      expect(t.pinching).toBe(true);
+      expect(t.pinch.x).toBeCloseTo(out.x + 0.0025, 2);
+      // Same touch, but the finger is folded towards the palm.
+      h.landmarks[finger] = { x: 0.52, y: 0.57 };
+      h.landmarks[4] = { x: 0.525, y: 0.57 };
+      expect(bestPinch(h).finger).toBe(8);
+      expect(bestPinch(h).score).toBeGreaterThan(1);
+    }
+  });
+  it('lets the thumb and all fingers play when asked', () => {
+    const h = hand(0.5, 0.6, 0.12);
+    for (const f of [12, 16, 20]) h.landmarks[f] = { x: 0.5 + f * 0.002, y: 0.4 };
+    const all = new HandTracks().update([h], 0, { ...opt, allFingers: true })[0];
+    expect(all.tips.map((x) => x.finger)).toEqual([4, 8, 12, 16, 20]);
+    expect(new HandTracks().update([h], 0, opt)[0].tips.map((x) => x.finger)).toEqual([8]);
+  });
+  it('keeps up with a moving hand, and adds nothing to a still one', () => {
+    const lead = { ...opt, leadMs: 60 };
+    const moving = new HandTracks();
+    let out = moving.update([hand(0.2, 0.6, 0.1)], 0, lead)[0];
+    for (let i = 1; i <= 15; i++) out = moving.update([hand(0.2 + i * 0.03, 0.6, 0.1)], i * 50, lead)[0];
+    // 0.03 per 50 ms, so 60 ms ahead is 0.036 further.
+    expect(out.landmarks[0].x).toBeGreaterThan(0.65 + 0.02);
+    expect(out.landmarks[0].x).toBeLessThan(0.65 + 0.045);
+    for (let i = 16; i < 40; i++) out = moving.update([hand(0.65, 0.6, 0.1)], i * 50, lead)[0];
+    expect(out.landmarks[0].x).toBeCloseTo(0.65, 3);
   });
   it('ignores a single noisy frame, both ways', () => {
     const h = new HandTracks();

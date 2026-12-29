@@ -26,14 +26,17 @@ export interface Update {
 }
 
 export const TRASH = { x: 0.1, y: 0.12, r: 0.1 };
-const GRAB_END = 0.055;
-const GRAB_BODY = 0.035;
+const GRAB_END = 0.08;
+const GRAB_BODY = 0.05;
 /** One-hand strings must be longer, so a stray pinch does not leave one behind. */
-const MIN_SOLO = 0.18;
-const MIN_SPEED = 0.35;
+const MIN_SOLO = 0.15;
+const MIN_SPEED = 0.25;
+/** One finger cannot pluck the same string again this soon... */
 const COOLDOWN_MS = 90;
-const GRACE_MS = 250;
-const STALE_MS = 150;
+/** ...and neighbouring fingers of the same hand count as one strum. */
+const STRUM_MS = 45;
+const GRACE_MS = 450;
+const STALE_MS = 200;
 
 interface Grab {
   id: number;
@@ -255,7 +258,10 @@ export class Instrument {
           if (at === null) continue;
           const pluckKey = `${key}:${s.id}`;
           if (t - (this.lastPluck.get(pluckKey) ?? -Infinity) < COOLDOWN_MS) continue;
+          const strumKey = `${h.id}/${s.id}`;
+          if (t - (this.lastPluck.get(strumKey) ?? -Infinity) < STRUM_MS) continue;
           this.lastPluck.set(pluckKey, t);
+          this.lastPluck.set(strumKey, t);
           plucks.push({
             id: s.id,
             at,
