@@ -2,12 +2,12 @@
 
 **[Play it live](https://souwmo04.github.io/Air-luthier/)**
 
-Build and play string instruments in mid-air with your webcam. Pinch with both hands and pull apart to stretch a string, then flick a finger through it to play. Longer strings sound lower, as on a real instrument.
+Build and play string instruments in mid-air with your webcam. Pinch your thumb and index finger, drag, and let go to draw a string, or pinch with both hands and pull apart. Flick a finger through it to play. Longer strings sound lower, as on a real instrument.
 
 Everything runs in the browser. Camera video never leaves the device.
 
 ## Features
-- **Build:** create, move and delete strings by hand, or with a mouse
+- **Build:** create strings with one hand or two, then move or delete them by hand, or use a mouse
 - **Play:** guitar, harp, bass, bells and drums, in any key and four scales
 - **Record:** replay a performance, share it as a link, or export a video
 - **Learn:** three songs with timing scores
@@ -18,9 +18,10 @@ Everything runs in the browser. Camera video never leaves the device.
 |---|---|---|
 | Find hands | MediaPipe Hand Landmarker, 21 points per hand | `src/vision/detector.ts` |
 | Keep hands apart | Closest-pair matching, tolerant of left/right flicker | `src/vision/hands.ts` |
+| Reject false hands | Size and duplicate checks | `src/vision/hands.ts` |
 | Remove jitter | One Euro filter: smooth when still, quick when moving | `src/vision/oneEuro.ts` |
-| Detect a pinch | Thumb-index distance over palm size, with two thresholds | `src/vision/hands.ts` |
-| Detect a pluck | Crossing test on the fingertip's path between frames | `src/engine/instrument.ts` |
+| Detect a pinch | Thumb-index distance over palm size, with two thresholds and a short confirmation time | `src/vision/hands.ts` |
+| Detect a pluck | Crossing test on the path of a straight fingertip between frames | `src/engine/instrument.ts` |
 | Make the sound | Karplus-Strong synthesis with fractional-delay tuning | `src/audio/karplus.ts` |
 | Classify gestures | Neural network and Adam optimiser, no ML library | `src/vision/classifier.ts` |
 | Follow a point | Pyramidal Lucas-Kanade optical flow | `src/vision/opticalFlow.ts` |
@@ -48,6 +49,7 @@ npm run dev
 Push to `main` on GitHub, then choose **Settings → Pages → Source → GitHub Actions**. The included workflow tests, builds and publishes the site.
 
 ## Limits
+- If pinches are missed or happen by accident, change **Pinch detection** to Easy or Strict.
 - Dim rooms and hands far from the camera reduce tracking. Try **Boost for dim rooms**.
 - The delay shown is an estimate. It leaves out camera exposure and Bluetooth audio, so use wired headphones or speakers.
 - Performances are saved in one browser. Use a link to move them.
