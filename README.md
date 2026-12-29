@@ -24,3 +24,10 @@ Everything runs in the browser. Camera video never leaves the device.
 | Follow a point | Pyramidal Lucas-Kanade optical flow | `src/vision/opticalFlow.ts` |
 
 MediaPipe is the only pretrained part. The rest is implemented here.
+
+## Vision lab
+- **Tracker comparison:** optical flow against MediaPipe, by drift and time per frame
+- **Robustness test:** how often a hand is found in simulated poor light and at a distance
+- **Gesture training:** record samples, train in the browser, and test on people left out of training
+
+Results depend on your camera, light and computer, so run the tests on your own setup before quoting numbers.
