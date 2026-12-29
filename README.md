@@ -41,3 +41,6 @@ npm run dev
 ```
 
 `npm test` runs the tests and `npm run build` makes the production site in `dist/`. The first camera session downloads the hand model from Google.
+
+## Deploy
+Push to `main` on GitHub, then choose **Settings → Pages → Source → GitHub Actions**. The included workflow tests, builds and publishes the site.
