@@ -25,8 +25,15 @@ export class Synth {
     this.limiter.connect(ctx.destination);
   }
 
-  resume() {
-    return this.ctx.resume();
+  /**
+   * Browsers keep sound off until the player clicks something. Waiting for that
+   * would freeze the app, so carry on and try again at the next click.
+   */
+  async resume() {
+    if (this.ctx.state === 'running') return;
+    const retry = () => void this.ctx.resume();
+    addEventListener('pointerdown', retry, { once: true });
+    await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, 1000))]);
   }
 
   setVolume(v: number) {
