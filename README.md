@@ -4,6 +4,8 @@
 
 Build and play string instruments in mid-air with your webcam. Pinch your thumb against any finger, drag, and let go to draw a string, or pinch with both hands and pull apart. Flick a finger through it to play. Longer strings sound lower, as on a real instrument.
 
+![Drawing strings and sweeping across them, with sparks flying from each note](docs/images/play.gif)
+
 Everything runs in the browser. Camera video never leaves the device.
 
 ## Features
@@ -12,6 +14,19 @@ Everything runs in the browser. Camera video never leaves the device.
 - **Record:** replay a performance, share it as a link, or export a video
 - **Learn:** three songs with timing scores
 - **Measure:** a vision lab that tests the tracking and trains your own gesture model
+
+## Screenshots
+**Hand tracking.** A pinch moves the end of a string, then draws a new one. This is real tracking of a recorded clip, with the camera picture hidden for privacy.
+
+![A tracked hand pinching the end of a glowing string, then drawing a new string](docs/images/hand.gif)
+
+**Studio.** Pick an instrument, key and scale, then draw and play. Shown here in mouse mode.
+
+![The Studio page with five vibrating strings and the instrument controls](docs/images/studio.jpg)
+
+**Vision lab.** Measure how well the tracking works on your own camera.
+
+![The Vision lab page with its tracking tests](docs/images/lab.jpg)
 
 ## How it works
 | Step | Method | Code |
