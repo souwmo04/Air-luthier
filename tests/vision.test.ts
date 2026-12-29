@@ -65,3 +65,39 @@ describe('hand tracks', () => {
     expect(at(0.08, 99)).toBe(false);
   });
 });
+
+describe('gesture classifier', () => {
+  it('ignores position, size, rotation and handedness', () => {
+    const base = hand(0.5, 0.6, 0.05).landmarks;
+    const turned = base.map((p) => {
+      const x = p.x * 1.7;
+      const y = p.y * 1.7;
+      return { x: x * Math.cos(0.6) - y * Math.sin(0.6) + 0.3, y: x * Math.sin(0.6) + y * Math.cos(0.6) };
+    });
+    const mirrored = base.map((p) => ({ x: 1 - p.x, y: p.y }));
+    const f = handFeatures(base, 'Right');
+    handFeatures(turned, 'Right').forEach((v, i) => expect(v).toBeCloseTo(f[i], 5));
+    handFeatures(mirrored, 'Left').forEach((v, i) => expect(v).toBeCloseTo(f[i], 5));
+  });
+
+  const r = rng(3);
+  const samples: Sample[] = ['p1', 'p2', 'p3'].flatMap((person) =>
+    GESTURES.flatMap((gesture, g) =>
+      Array.from({ length: 30 }, () => ({
+        person, gesture, features: Array.from({ length: 42 }, (_, i) => (i % 4 === g ? 1 : 0) + (r() - 0.5)),
+      })),
+    ),
+  );
+  it('learns separable classes and tests on unseen people', () => {
+    const e = leaveOnePersonOut(samples)!;
+    expect(e.accuracy).toBeGreaterThan(0.95);
+    expect(e.perPerson).toHaveLength(3);
+    expect(e.confusion.flat().reduce((a, b) => a + b)).toBe(360);
+  });
+  it('refuses to evaluate on one person', () => {
+    expect(leaveOnePersonOut(samples.filter((s) => s.person === 'p1'))).toBeNull();
+  });
+  it('trains the same way every time', () => {
+    expect(GestureNet.train(samples, 2).w).toEqual(GestureNet.train(samples, 2).w);
+  });
+});
