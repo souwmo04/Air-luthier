@@ -40,3 +40,28 @@ describe('One Euro filter', () => {
     expect(20 * 0.066 - p.x).toBeLessThan(0.066); // under one frame behind
   });
 });
+
+describe('hand tracks', () => {
+  it('keeps identity when labels flip', () => {
+    const h = new HandTracks();
+    const a = h.update([hand(0.3, 0.6, 0.1, 'Left'), hand(1.2, 0.6, 0.1, 'Right')], 0, opt);
+    const b = h.update([hand(1.21, 0.6, 0.1, 'Left'), hand(0.31, 0.6, 0.1, 'Right')], 33, opt);
+    expect(b[0].id).toBe(a[1].id);
+    expect(b[1].id).toBe(a[0].id);
+  });
+  it('gives a new identity after a long absence', () => {
+    const h = new HandTracks();
+    const [a] = h.update([hand(0.3, 0.6, 0.1)], 0, opt);
+    const [b] = h.update([hand(0.3, 0.6, 0.1)], 1000, opt);
+    expect(b.id).not.toBe(a.id);
+  });
+  it('uses two thresholds for pinching', () => {
+    const h = new HandTracks();
+    const at = (gap: number, t: number) => h.update([hand(0.5, 0.6, gap)], t, opt)[0].pinching;
+    expect(pinchRatio(hand(0.5, 0.6, 0.033).landmarks)).toBeCloseTo(0.33, 1);
+    expect(at(0.033, 0)).toBe(false);
+    expect(at(0.01, 33)).toBe(true);
+    expect(at(0.033, 66)).toBe(true);
+    expect(at(0.08, 99)).toBe(false);
+  });
+});
