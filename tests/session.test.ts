@@ -36,3 +36,29 @@ describe('performances', () => {
     await expect(decode(b)).rejects.toThrow('too large');
   });
 });
+
+describe('lessons', () => {
+  it('lays out one in-frame string per note', () => {
+    for (const song of SONGS) {
+      const s = lessonStrings(song, 16 / 9);
+      expect(new Set(s.map((x) => x.midi))).toEqual(new Set(song.notes.map(([m]) => m)));
+      for (const x of s) expect(x.b.y).toBeLessThan(0.95);
+    }
+  });
+  it('scores perfect play 100', () => {
+    const run = new LessonRun(SONGS[0], 60);
+    for (const n of run.targets) expect(run.hit(n.midi, n.due + 20)).toBe('perfect');
+    expect(run.done).toBe(true);
+    expect(run.result()).toMatchObject({ score: 100, missed: 0, extra: 0 });
+    expect(run.result().averageError).toBeCloseTo(20);
+  });
+  it('grades late, wrong and missing notes', () => {
+    const run = new LessonRun(SONGS[1], 60);
+    const [first] = run.targets;
+    expect(run.hit(first.midi + 1, first.due)).toBeNull();
+    expect(run.hit(first.midi, first.due + 200)).toBe('good');
+    run.tick(run.length + 1000);
+    expect(run.done).toBe(true);
+    expect(run.result()).toMatchObject({ good: 1, extra: 1, missed: SONGS[1].notes.length - 1 });
+  });
+});
